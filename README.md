@@ -1,0 +1,73 @@
+# Declutter
+
+A Windows app that helps you clear out files you no longer need. It finds things worth a look, shows them one at a time like photos on a table, and you decide. Nothing moves until you have seen it and said yes.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+- **Easy way:** double-click `Start Declutter.cmd`. The first start downloads Electron, so it takes a few minutes.
+- **In a terminal:** `npm ci`, then `npm start`.
+
+Choose **Practise first** to try everything with pretend files.
+
+| Command | What it does |
+|---|---|
+| `npm start` | Opens the app |
+| `npm test` | Runs every safety test on fake files |
+| `npm run scan -- "C:\path\to\folder"` | Prints a read-only report |
+
+## What it suggests
+
+| Type | Rule |
+|---|---|
+| Duplicates | Identical content. One copy always stays: clean name first, then outside Downloads, then the older one |
+| Installers | In Downloads, with an installer name or type, at least 30 days old |
+| Screenshots | By name or a Screenshots folder, at least 30 days old |
+| Photos | Shown for you to decide, newest day first. Images under 50 KB are left out |
+| Temporary files (optional) | Only types that programs make for themselves, such as `.tmp` and `.log`, unused for 7 days |
+| App leftovers (optional) | App-data folders with no matching installed app, unused for 90 days, with nothing personal inside |
+
+A file is never suggested just for being old. System folders, cloud-synced folders, network drives, code projects, game asset packs, program folders, password files and names that suggest important documents are left alone.
+
+## Safety rules
+
+1. Nothing moves until you have seen its details, ticked it, and confirmed in a Windows dialog that the page cannot fake.
+2. Files go to a Holding Area on the same drive and can be put back. Restoring never overwrites anything.
+3. Every file is checked again after you confirm. If it changed, it stays.
+4. A duplicate is compared byte by byte before it moves, and so is the copy that stays.
+5. Declutter never deletes a file itself. When you ask, it sends held files to the Windows Recycle Bin.
+6. Each move is recorded before it happens, so a crash or power cut loses nothing.
+7. When unsure, it does nothing.
+
+The app has no internet access, no account and no tracking. Electron is its only package, pinned to one version.
+
+## How it is built
+
+```
+ Window (ui/)            draws the screens, has no access to files
+    |  asks by file id
+ Main process            checks every request, shows the real confirmation dialog
+    |            |
+ Scan process   Move process
+ (read-only)    (safety engine)
+```
+
+| Folder | Job |
+|---|---|
+| `src/engine/` | Safety engine: rules, moving, restoring, undo |
+| `src/scanner/` | Finds suggestions. Read-only |
+| `src/app/` | Electron: window, processes, dialogs, settings |
+| `ui/` | The page: layout, style and behaviour |
+| `practice/` | Pictures for the practice files |
+| `test/` | Safety tests, including tripwires against dangerous code |
+
+## Known limits
+
+- An important document with an ordinary name, such as `IMG_2031.jpg`, cannot be recognised by its name. Your review is the protection.
+- Held files still use disk space until you recycle them and empty the Recycle Bin.
+- OneDrive and other cloud folders are skipped, even if your Pictures folder is inside one.
+- HEIC and TIFF photos cannot be previewed. The app says so and asks you to open them first.
+- Photos are grouped by the date the file last changed, not the date the picture was taken.
+- App leftovers are a careful guess. The list of installed apps comes from Windows, and some portable apps are not in it.
+- The app is not code-signed and has no installer yet.

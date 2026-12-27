@@ -1,0 +1,414 @@
+'use strict';
+// MAIN PROCESS: owns the window, checks every request from it, and asks the user
+// with a real Windows dialog before anything moves. The page cannot fake that dialog.
+
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session: sessions, shell } = require('electron');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { createPolicy, ReviewSession } = require('../engine');
+const { safeForDisplay } = require('../engine/files');
+const { Link } = require('./link');
+const { Store } = require('./store');
+const { makePractice, latestPractice } = require('./practice');
+
+const ORIGIN = 'app://declutter';
+const UI = path.join(__dirname, '..', '..', 'ui');
+const PRACTICE = path.join(__dirname, '..', '..', '.demo');
+const HOLDING_NAME = 'Declutter Holding Area';
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.woff2': 'font/woff2',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
+const PREVIEWS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const ORDER = ['duplicate', 'installer', 'temp', 'leftover', 'screenshot', 'photo'];
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+app.enableSandbox();
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win = null;
+let store = null;
+let cache = null;
+let mode = null;            // where we are working: practice files or chosen folders
+let items = new Map();      // id -> suggestion, including its real path (never sent to the page)
+let review = new ReviewSession([]);
+let held = new Map();       // id -> held file, for previews
+let busy = null;
+
+const send = p => { if (win && !win.isDestroyed()) win.webContents.send('progress', p); };
+const scanner = new Link('scan', { onProgress: send });
+const mover = new Link('move', { onProgress: send, onQuestion: confirmMove });
+
+// ---------------------------------------------------------------- places
+
+const real = p => fsp.realpath(p).catch(() => null);
+
+function practiceMode(root) {
+  const pc = path.join(root, 'PC');
+  const local = path.join(pc, 'AppData', 'Local');
+  const policyOptions = { projectSearchStop: root };
+  return {
+    practice: true, folders: ['Downloads', 'Pictures', 'Documents', 'OneDrive'].map(n => path.join(pc, n)), downloads: path.join(pc, 'Downloads'),
+    temp: path.join(local, 'Temp'), appData: [local], installedNames: ['Blender', 'VLC media player', 'Git', 'Obsidian', 'Firefox'],
+    holdings: [path.join(root, 'Holding Area')], logFile: path.join(root, 'log', 'moves.jsonl'), policyOptions,
+    now: Date.now() + 60 * 24 * 60 * 60 * 1000 // the files were made just now, so pretend it is later
+  };
+}
+
+async function realMode() {
+  const home = app.getPath('home');
+  const folders = [];
+  for (const folder of store.data.folders) { const r = await real(folder); if (r) folders.push(r); }
+  const localTemp = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Temp');
+  const temp = store.data.temp && process.platform === 'win32' && localTemp ? await real(localTemp) : null;
+  const appData = store.data.leftovers && process.platform === 'win32'
+    ? [process.env.LOCALAPPDATA, process.env.APPDATA].filter(Boolean) : [];
+  // A rename is instant and safe only within one drive, so each drive gets its own Holding Area.
+  const drives = new Map();
+  for (const folder of [home, ...folders]) {
+    const root = path.parse(folder).root.toLowerCase();
+    if (!drives.has(root)) drives.set(root, path.join(folder === home ? home : path.parse(folder).root, HOLDING_NAME));
+  }
+  const holdings = [];
+  for (const place of drives.values()) {
+    try { await fsp.mkdir(place, { recursive: true }); holdings.push(place); } catch { /* read-only drive: its files will be refused */ }
+  }
+  return { practice: false, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
+    logFile: path.join(app.getPath('userData'), 'moves.jsonl'), policyOptions: {} };
+}
+
+async function openMode(next) {
+  mode = next;
+  const roots = [...mode.folders];
+  // Folders used before stay valid for restoring, even if they are not ticked now.
+  if (!mode.practice) for (const old of store.data.known) { const r = await real(old); if (r && !roots.includes(r)) roots.push(r); }
+  if (mode.temp) roots.push(mode.temp);
+  if (roots.length === 0) roots.push(...mode.holdings);
+  await mover.call('open', {
+    allowedRoots: roots, holdingRoots: mode.holdings, logFile: mode.logFile, folderParents: mode.appData,
+    policyOptions: { ...mode.policyOptions, openLocations: mode.temp ? [mode.temp] : [] }
+  });
+}
+
+// If the mover process ever stops, start it again with the same folders before asking it
+// anything. Without this, the Holding Area would wrongly look empty after a crash.
+async function engine(job, input) {
+  if (!mover.running) await openMode(mode);
+  return mover.call(job, input);
+}
+
+// ---------------------------------------------------------------- what the page may know
+
+const whereIs = item => {
+  if (item.type === 'temp') return 'Temp folder';
+  if (item.type === 'leftover') return 'App data';
+  return placeOf(item.path);
+};
+function placeOf(filePath) {
+  const folder = path.dirname(filePath);
+  const root = mode.folders.find(f => folder === f || folder.startsWith(f + path.sep));
+  return safeForDisplay(root ? path.relative(path.dirname(root), folder).split(path.sep).join(' \u203a ') : folder);
+}
+const hasPreview = filePath => PREVIEWS.has(path.extname(filePath).toLowerCase());
+const forPage = (id, item) => ({
+  id, type: item.type, kind: item.kind, name: safeForDisplay(path.basename(item.path)), folder: whereIs(item), reason: safeForDisplay(item.reason),
+  size: item.size, files: item.files || 1, created: item.created, modified: item.modified, day: item.day,
+  stays: item.keepPath ? `${placeOf(item.keepPath)} \u203a ${safeForDisplay(path.basename(item.keepPath))}` : null,
+  preview: item.kind === 'Photo' && hasPreview(item.path)
+});
+const snapshot = () => ({ queue: review.queue, kept: review.kept.length, undecided: review.undecided, canUndo: review.canUndo });
+const keptKey = item => `${item.path}|${item.size}|${item.modified}`;
+
+// ---------------------------------------------------------------- requests from the page
+
+// Every request must come from our own page. Results are { ok } or { error } in plain words.
+function handle(name, work) {
+  ipcMain.handle(name, async (event, input) => {
+    if (event.senderFrame !== win?.webContents.mainFrame || !event.senderFrame.url.startsWith(`${ORIGIN}/`)) return { error: 'Not allowed' };
+    try { return { ok: await work(input) }; } catch (error) { return { error: error.message }; }
+  });
+}
+async function alone(what, work) {
+  if (busy) throw new Error(`Please wait, still ${busy}`);
+  busy = what;
+  try { return await work(); } finally { busy = null; }
+}
+const idList = (ids, known) => {
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw new Error('Not a valid list');
+  return [...new Set(ids)].filter(id => known.has(id));
+};
+
+async function home() {
+  const policy = createPolicy();
+  const names = { downloads: 'Downloads', pictures: 'Pictures', desktop: 'Desktop', documents: 'Documents', videos: 'Videos' };
+  const places = new Map();
+  for (const [key, name] of Object.entries(names)) {
+    let p = null;
+    try { p = await real(app.getPath(key)); } catch { /* this folder does not exist here */ }
+    if (p && p !== app.getPath('home')) places.set(p, name);
+  }
+  for (const folder of store.data.known) { const r = await real(folder); if (r && !places.has(r)) places.set(r, path.basename(r)); }
+  const chosen = new Set(store.data.folders);
+  return {
+    folders: [...places].map(([p, name]) => ({ id: p, name: safeForDisplay(name), path: safeForDisplay(p), chosen: chosen.has(p), blocked: policy.whyBlocked(p) })),
+    temp: store.data.temp, leftovers: store.data.leftovers, windows: process.platform === 'win32', keptCount: Object.keys(store.data.kept).length
+  };
+}
+
+handle('home', home);
+handle('add-folder', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Choose a folder to look in', properties: ['openDirectory'] });
+  if (canceled || !filePaths[0]) return home();
+  const folder = await real(filePaths[0]);
+  const reason = folder ? createPolicy().whyBlocked(folder) : 'This folder could not be opened';
+  if (reason) throw new Error(`${reason}. Please choose another folder`);
+  store.data.known = [...new Set([...store.data.known, folder])];
+  store.data.folders = [...new Set([...store.data.folders, folder])];
+  store.saveSoon();
+  return home();
+});
+handle('toggle-folder', async id => {
+  const place = (await home()).folders.find(f => f.id === id && !f.blocked);
+  if (!place) throw new Error('This folder cannot be used');
+  const on = !store.data.folders.includes(id);
+  store.data.folders = on ? [...store.data.folders, id] : store.data.folders.filter(f => f !== id);
+  if (on) store.data.known = [...new Set([...store.data.known, id])];
+  store.saveSoon();
+  return home();
+});
+handle('set-extras', async input => {
+  for (const key of ['temp', 'leftovers']) if (typeof input?.[key] === 'boolean') store.data[key] = input[key];
+  store.saveSoon();
+  return home();
+});
+handle('forget-kept', async () => { store.data.kept = {}; store.saveSoon(); return home(); });
+
+handle('scan', input => alone('looking through your folders', async () => {
+  const practice = input?.practice === true;
+  if (practice) await openMode(practiceMode(input.fresh ? makePractice(PRACTICE) : latestPractice(PRACTICE) || makePractice(PRACTICE)));
+  else {
+    if (store.data.folders.length === 0 && !store.data.temp && !store.data.leftovers) throw new Error('Choose at least one folder first');
+    await openMode(await realMode());
+  }
+  const main = {
+    folders: mode.folders, downloadsFolder: mode.downloads, now: mode.now,
+    policyOptions: { ...mode.policyOptions, protectedRoots: mode.holdings }, remembered: practice ? {} : cache.data.prints
+  };
+  const result = await scanner.call('scan', {
+    main,
+    temp: mode.temp && { tempFolder: mode.temp, now: mode.now, policyOptions: mode.policyOptions },
+    leftovers: mode.appData.length ? { parents: mode.appData, installedNames: mode.installedNames, now: mode.now && mode.now + 90 * 864e5, policyOptions: mode.policyOptions } : null
+  });
+  if (!practice) { cache.data.prints = result.remembered; cache.saveSoon(); }
+
+  const wanted = result.suggestions.filter(s => practice || !store.data.kept[keptKey(s)]);
+  const size = s => (s.type === 'photo' ? 0 : s.size);
+  wanted.sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || size(b) - size(a) ||
+    (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || (a.path < b.path ? -1 : 1));
+  items = new Map(wanted.map((s, i) => [`f${i}`, s]));
+  review = new ReviewSession(items.keys());
+  return {
+    practice, items: [...items].map(([id, item]) => forPage(id, item)), review: snapshot(), filesChecked: result.filesChecked,
+    hiddenKept: result.suggestions.length - wanted.length, leftoversUnavailable: result.leftoversUnavailable,
+    folders: mode.folders.map(f => safeForDisplay(path.basename(f))),
+    skipped: result.skipped.map(s => ({ reason: s.reason, count: s.count, example: safeForDisplay(path.basename(s.examples[0])) }))
+  };
+}));
+handle('cancel-scan', () => { scanner.stop(); });
+
+// Remembers what was kept, so it is not shown again next time. Only looks at the
+// items that just changed: checking all of them made every decision slow.
+function remember(ids) {
+  if (mode?.practice) return;
+  const kept = new Set(review.kept);
+  for (const id of ids) {
+    if (kept.has(id)) store.data.kept[keptKey(items.get(id))] = 1;
+    else delete store.data.kept[keptKey(items.get(id))];
+  }
+  store.saveSoon();
+}
+handle('decide', input => {
+  const ids = idList(input?.ids, items);
+  review.decide(ids, input.choice);
+  remember(ids);
+  return snapshot();
+});
+handle('undo', () => { remember(review.undo()); return snapshot(); });
+handle('show', id => {
+  const item = items.get(id);
+  if (item) shell.showItemInFolder(item.path); // shows it in Explorer; never opens or runs it
+});
+
+let expected = new Map();
+handle('move', ids => alone('moving files', async () => {
+  const queued = new Set(review.queue);
+  const chosen = idList(ids, items).filter(id => queued.has(id));
+  if (chosen.length === 0) throw new Error('Nothing is ticked');
+  expected = new Map(chosen.map(id => [id, items.get(id)]));
+  const result = await engine('requestMove', chosen.map(id => {
+    const { path: file, reason, isDuplicate, keepPath, isFolder } = items.get(id);
+    return { path: file, reason, isDuplicate, keepPath, isFolder, ref: id };
+  })).catch(async error => {
+    // The mover stopped partway. Look at the disk to see which files had already moved.
+    const { held: now } = await engine('listHeld');
+    const safe = new Map(now.map(h => [h.originalPath, h]));
+    const moved = chosen.filter(id => safe.has(items.get(id).path) && !fs.existsSync(items.get(id).path));
+    return { held: moved.map(ref => ({ ref, size: items.get(ref).size })), notApproved: [], skipped: [], interrupted: error.message };
+  });
+  const gone = result.held.map(h => h.ref);
+  review.forget(gone);
+  gone.forEach(id => items.delete(id));
+  return {
+    review: snapshot(), moved: gone, size: result.held.reduce((n, h) => n + h.size, 0), cancelled: result.notApproved.length, interrupted: Boolean(result.interrupted),
+    problems: result.skipped.map(s => ({ id: s.ref, name: safeForDisplay(path.basename(s.path)), why: s.why }))
+  };
+}));
+
+// The engine calls this with what it found on disk JUST NOW. Anything that no longer
+// matches what the page showed the user is left out.
+async function confirmMove(details) {
+  const ready = details.filter(d => {
+    const shown = expected.get(d.ref);
+    return shown && shown.size === d.size && shown.modified === d.modified;
+  });
+  if (ready.length === 0) return [];
+  const total = ready.reduce((n, d) => n + d.size, 0);
+  // Temporary files get one line together, so they cannot push real files out of sight.
+  const isTemp = d => expected.get(d.ref).type === 'temp';
+  const files = ready.filter(d => !isTemp(d)), temp = ready.filter(isTemp);
+  const list = files.slice(0, 12).map(d => `${d.name}   (${sizeText(d.size)}, ${d.kind})`);
+  if (files.length > 12) list.push(`and ${files.length - 12} more, as listed in the box`);
+  if (temp.length) list.push(`${temp.length} temporary file${temp.length === 1 ? '' : 's'}   (${sizeText(temp.reduce((n, d) => n + d.size, 0))})`);
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', title: 'Declutter', noLink: true, defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Move them'],
+    message: `Move ${ready.length === 1 ? '1 item' : `${ready.length} items`} (${sizeText(total)}) to the Holding Area?`,
+    detail: `${list.join('\n')}\n\nYou can put them back at any time.`
+  });
+  return response === 1 ? ready.map(d => d.id) : [];
+}
+function sizeText(bytes) {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+  return `${bytes.toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
+async function listHeld() {
+  if (!mode) await openMode(await realMode());
+  const result = await engine('listHeld');
+  for (const h of result.held) if (h.reason?.startsWith('Temporary file')) h.kind = 'Temporary file';
+  held = new Map(result.held.map(h => [h.id, h]));
+  return {
+    practice: mode.practice, unreadable: result.problems.length,
+    held: result.held.map(h => ({ id: h.id, name: h.name, kind: h.kind, size: h.size, heldAt: h.heldAt,
+      folder: safeForDisplay(path.basename(path.dirname(h.originalPath))), preview: h.kind === 'Photo' && hasPreview(h.originalPath) }))
+  };
+}
+handle('held', listHeld);
+handle('restore', ids => alone('putting files back', async () => {
+  const back = [], problems = [];
+  for (const id of idList(ids, held)) {
+    send({ stage: 'Putting files back', done: back.length + problems.length, total: ids.length });
+    try {
+      const { restoredTo } = await engine('restore', id);
+      back.push({ id, renamed: path.basename(restoredTo) !== path.basename(held.get(id).originalPath) ? safeForDisplay(path.basename(restoredTo)) : null });
+    } catch (error) { problems.push({ name: held.get(id).name, why: error.message }); }
+  }
+  return { back, problems, ...await listHeld() };
+}));
+
+// The one place where files leave Declutter. Windows' own Recycle Bin is used, never a direct delete.
+handle('recycle', ids => alone('moving files to the Recycle Bin', async () => {
+  const chosen = idList(ids, held).map(id => held.get(id));
+  if (chosen.length === 0) throw new Error('Nothing is chosen');
+  const list = chosen.slice(0, 12).map(h => `${h.name}   (${sizeText(h.size)})`);
+  if (chosen.length > 12) list.push(`and ${chosen.length - 12} more`);
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning', title: 'Declutter', noLink: true, defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Send to Recycle Bin'],
+    message: `Send ${chosen.length === 1 ? '1 item' : `${chosen.length} items`} (${sizeText(chosen.reduce((n, h) => n + h.size, 0))}) to the Recycle Bin?`,
+    detail: `${list.join('\n')}\n\nDeclutter can no longer put them back with one click. Space is freed when you empty the Recycle Bin, and after that they are gone for good.`
+  });
+  const problems = [];
+  let sent = 0;
+  if (response === 1) {
+    for (const h of chosen) {
+      try {
+        await shell.trashItem(h.folder);
+        if (fs.existsSync(h.folder)) throw new Error('still there');
+        sent++;
+      } catch { problems.push({ name: h.name, why: 'Windows could not recycle it, so it stays in the Holding Area' }); }
+    }
+  }
+  return { sent, problems, ...await listHeld() };
+}));
+
+// ---------------------------------------------------------------- the window
+
+// Serves our own page, and previews of listed photos by id. No other file can be requested.
+async function serve(request) {
+  const url = new URL(request.url);
+  const none = new Response('Not found', { status: 404 });
+  if (url.host !== 'declutter' || request.method !== 'GET') return none;
+  const name = decodeURIComponent(url.pathname).slice(1) || 'index.html';
+  const [kind, id] = name.split('/');
+  let file, type;
+  if (kind === 'photo' && items.get(id) && hasPreview(items.get(id).path)) {
+    file = items.get(id).path;
+    type = TYPES[path.extname(file).toLowerCase()];
+  } else if (kind === 'held' && held.get(id) && hasPreview(held.get(id).originalPath)) {
+    file = path.join(held.get(id).folder, 'content.held');
+    type = TYPES[path.extname(held.get(id).originalPath).toLowerCase()];
+  } else {
+    file = path.join(UI, name);
+    type = TYPES[path.extname(file)];
+    if (!file.startsWith(UI + path.sep) || !type) return none;
+  }
+  try {
+    const info = await fsp.lstat(file);
+    if (!info.isFile()) return none;
+    return new Response(Readable.toWeb(fs.createReadStream(file)), {
+      headers: { 'content-type': type, 'content-length': String(info.size), 'x-content-type-options': 'nosniff', 'content-security-policy': CSP, 'cache-control': 'no-store' }
+    });
+  } catch { return none; }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1200, height: 820, minWidth: 720, minHeight: 560, backgroundColor: '#f4c542', title: 'Declutter', icon: path.join(UI, 'icon.png'), show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false }
+  });
+  win.once('ready-to-show', () => win.show());
+  win.on('close', event => {
+    if (busy !== 'moving files') return;
+    event.preventDefault(); // each move is safe on its own, but let the batch finish
+    dialog.showMessageBox(win, { type: 'info', message: 'Declutter is still moving files. Please wait a moment.' });
+  });
+  win.loadURL(`${ORIGIN}/index.html`);
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.on('will-attach-webview', event => event.preventDefault());
+});
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { store?.flush(); cache?.flush(); });
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  const folder = app.getPath('userData');
+  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], temp: false, leftovers: false, kept: {} });
+  cache = new Store(path.join(folder, 'fingerprints.json'), { prints: {} });
+  const own = sessions.defaultSession;
+  own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
+  own.setPermissionCheckHandler(() => false);
+  // Chromium would otherwise fetch a spelling dictionary from the internet by itself.
+  own.setSpellCheckerEnabled(false);
+  own.setSpellCheckerLanguages([]);
+  // Declutter works offline. Anything that is not our own page is cancelled.
+  own.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(app:\/\/declutter\/|blob:app:\/\/declutter\/|devtools:)/.test(details.url) }));
+  protocol.handle('app', serve);
+  createWindow();
+});
