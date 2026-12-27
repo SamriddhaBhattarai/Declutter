@@ -313,3 +313,49 @@ test('the Temp folder works only when it was opened on purpose', async t => {
   assert.equal((await open.requestMove([...ask(file), ...ask(outside)])).held.length, 1);
   assert.ok(fs.existsSync(outside));
 });
+
+// Found in the security audit ----------------------------------------------------
+
+test('SEC-002: a Holding Area that is really a link is refused', async t => {
+  const s = await setup(t);
+  const trap = path.join(s.dir, 'someone-else');
+  fs.mkdirSync(trap);
+  fs.symlinkSync(trap, path.join(s.dir, 'planted'), 'junction');
+  await assert.rejects(createEngine({ ...s.config, holdingRoots: [path.join(s.dir, 'planted')] }), /link/);
+});
+
+test('SEC-003: one damaged record never hides the other files', async t => {
+  const s = await setup(t);
+  const ids = [];
+  for (const n of ['a', 'b', 'c', 'd']) ids.push((await s.engine.requestMove(ask(await s.file(n + '.txt', n)))).held[0].id);
+  const spoil = (id, change) => {
+    const f = path.join(heldFolder(s, id), 'info.json');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(read(f)), ...change }));
+  };
+  spoil(ids[0], { reason: 5 });
+  spoil(ids[1], { heldAt: 'never' });
+  spoil(ids[2], { size: 'big' });
+  const { held, problems } = await s.engine.listHeld();
+  assert.deepEqual(held.map(h => h.id), [ids[3]]);
+  assert.equal(problems.length, 3);
+});
+
+test('SEC-004: stored content swapped for a link is not listed or restored', async t => {
+  const s = await setup(t);
+  const { held: [{ id }] } = await s.engine.requestMove(ask(await s.file('a.txt')));
+  const content = path.join(heldFolder(s, id), 'content.held');
+  fs.rmSync(content);
+  fs.symlinkSync(s.user, content, 'junction');
+  assert.equal((await s.engine.listHeld()).held.length, 0);
+  await assert.rejects(s.engine.restore(id));
+});
+
+test('a folder the user protected is never touched, but restoring into it still works', async t => {
+  const s = await setup(t);
+  const p = await s.file('mine/a.txt');
+  const { held: [{ id }] } = await s.engine.requestMove(ask(p));
+  const strict = await createEngine({ ...s.config, policyOptions: { ...s.config.policyOptions, userProtected: [path.dirname(fs.realpathSync(path.dirname(p)) + '/x')] } });
+  await strict.restore(id);
+  assert.equal(read(p), 'hello');
+  assert.match((await strict.requestMove(ask(p))).skipped[0].why, /leave this alone/);
+});

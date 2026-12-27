@@ -54,6 +54,7 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 14px clamp(16px, 3vw, 40
 .start > section { flex: 999 1 520px; display: flex; flex-direction: column; gap: 18px; }
 .start > aside { flex: 1 1 290px; padding: 24px 26px 28px; background: var(--note); box-shadow: var(--print); border-radius: 2px 2px 34px 2px; transform: rotate(.7deg); display: flex; flex-direction: column; gap: 12px; }
 .start > aside h2 + div { margin-top: -6px; }
+.start > aside { overflow-wrap: anywhere; }
 .choices { background: var(--paper); box-shadow: var(--print); border-radius: 3px; padding: 4px 22px; }
 .choices label { display: flex; align-items: center; gap: 14px; padding: 11px 0; border-bottom: 2px dashed #dccfae; cursor: pointer; }
 .choices label:last-child { border: 0; }
@@ -147,6 +148,18 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 14px clamp(16px, 3vw, 40
 .item details { flex: 1 0 100%; padding-left: 44px; }
 .item details div { max-height: 200px; overflow: auto; font-size: 15px; }
 summary { cursor: pointer; font-weight: 700; }
+
+.inspect { padding: 16px 22px 12px; justify-content: space-between; text-align: center; }
+.inspect h1 { font-size: 25px; }
+.inspect p { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Apps */
+.apps { width: 100%; border-collapse: collapse; }
+.apps th, .apps td { text-align: left; padding: 11px 14px 11px 0; border-bottom: 2px dashed #dccfae; overflow-wrap: anywhere; }
+.apps th { font-family: var(--title); }
+.apps td:nth-child(n+3), .apps th:nth-child(n+3) { white-space: nowrap; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.facts .links button:not(.link) { min-height: 40px; }
 
 /* Holding Area */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 20px 18px; }

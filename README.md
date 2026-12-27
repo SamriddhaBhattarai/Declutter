@@ -24,6 +24,7 @@ Choose **Practise first** to try everything with pretend files.
 | Duplicates | Identical content. One copy always stays: clean name first, then outside Downloads, then the older one |
 | Installers | In Downloads, with an installer name or type, at least 30 days old |
 | Screenshots | By name or a Screenshots folder, at least 30 days old |
+| Large files and videos | Videos over 50 MB and other recognisable files over 200 MB, not changed for 30 days |
 | Photos | Shown for you to decide, newest day first. Images under 50 KB are left out |
 | Temporary files (optional) | Only types that programs make for themselves, such as `.tmp` and `.log`, unused for 7 days |
 | App leftovers (optional) | App-data folders with no matching installed app, unused for 90 days, with nothing personal inside |
@@ -31,7 +32,11 @@ Choose **Practise first** to try everything with pretend files.
 The app puts every suggestion in one of two groups:
 
 - **Safe to clear:** duplicates and temporary files. You lose nothing by deleting them.
-- **Your decision:** installers, app leftovers, screenshots and photos. Only you know if you still need them.
+- **Your decision:** installers, large files, app leftovers, screenshots and photos. Only you know if you still need them.
+
+**Not sure what a file is?** Press **Open and check** to see it in its normal app. A small window stays on top so you can keep or delete it when you have looked.
+
+You can also find look-alike photos, see your installed apps by size, and protect folders that Declutter should never touch.
 
 A file is never suggested just for being old. System folders, cloud-synced folders, network drives, code projects, game asset packs, program folders, password files and names that suggest important documents are left alone.
 
@@ -44,6 +49,8 @@ A file is never suggested just for being old. System folders, cloud-synced folde
 5. Declutter never deletes a file itself. When you ask, it sends held files to the Windows Recycle Bin.
 6. Each move is recorded before it happens, so a crash or power cut loses nothing.
 7. When unsure, it does nothing.
+
+8. Files are opened only when you ask, and only types that show content. Programs, scripts and web pages are never opened, because opening them would run them.
 
 The app has no internet access, no account and no tracking. Electron is its only package, pinned to one version.
 
@@ -74,5 +81,8 @@ The app has no internet access, no account and no tracking. Electron is its only
 - OneDrive and other cloud folders are skipped, even if your Pictures folder is inside one.
 - HEIC and TIFF photos cannot be previewed. The app says so and asks you to open them first.
 - Photos are grouped by the date the file last changed, not the date the picture was taken.
+- The small Keep or Delete window stays in the corner of the screen. It does not follow the opened window.
+- Look-alike photos are only similar, so nothing is picked for you.
+- On a PC shared with others, the names of held files on a second drive may be visible to them.
 - App leftovers are a careful guess. The list of installed apps comes from Windows, and some portable apps are not in it.
 - The app is not code-signed and has no installer yet.

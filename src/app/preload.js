@@ -15,9 +15,15 @@ contextBridge.exposeInMainWorld('declutter', {
   decide: ask('decide'),
   undo: ask('undo'),
   show: ask('show'),
+  open: ask('open'),
+  apps: ask('apps'),
+  uninstallPage: ask('uninstall-page'),
+  protectFolder: ask('protect-folder'),
+  unprotectFolder: ask('unprotect-folder'),
   move: ask('move'),
   held: ask('held'),
   restore: ask('restore'),
   recycle: ask('recycle'),
+  onInspected: callback => ipcRenderer.on('inspected', (_event, answer) => callback(answer)),
   onProgress: callback => ipcRenderer.on('progress', (_event, p) => callback(p))
 });

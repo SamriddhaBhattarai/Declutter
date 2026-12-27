@@ -2,14 +2,15 @@
 // MAIN PROCESS: owns the window, checks every request from it, and asks the user
 // with a real Windows dialog before anything moves. The page cannot fake that dialog.
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session: sessions, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session: sessions, shell } = require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { Readable } = require('node:stream');
-const { createPolicy, ReviewSession } = require('../engine');
+const { createPolicy, ReviewSession, explain } = require('../engine');
 const { safeForDisplay } = require('../engine/files');
 const { Link } = require('./link');
+const { howToOpen } = require('./opening');
 const { Store } = require('./store');
 const { makePractice, latestPractice } = require('./practice');
 
@@ -21,7 +22,7 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
 const PREVIEWS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const ORDER = ['duplicate', 'temp', 'installer', 'leftover', 'screenshot', 'photo'];
+const ORDER = ['duplicate', 'temp', 'installer', 'large', 'leftover', 'screenshot', 'photo'];
 // Nothing is lost by clearing these. For every other type, only the user can know.
 const SAFE = new Set(['duplicate', 'temp']);
 
@@ -30,6 +31,8 @@ app.enableSandbox();
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
+let inspector = null;       // the small Keep/Delete window shown while a file is open
+let inspected = null;
 let store = null;
 let cache = null;
 let mode = null;            // where we are working: practice files or chosen folders
@@ -37,6 +40,7 @@ let items = new Map();      // id -> suggestion, including its real path (never 
 let review = new ReviewSession([]);
 let held = new Map();       // id -> held file, for previews
 let busy = null;
+let scanCount = 0;
 
 const send = p => { if (win && !win.isDestroyed()) win.webContents.send('progress', p); };
 const scanner = new Link('scan', { onProgress: send });
@@ -77,7 +81,7 @@ async function realMode() {
     try { await fsp.mkdir(place, { recursive: true }); holdings.push(place); } catch { /* read-only drive: its files will be refused */ }
   }
   return { practice: false, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
-    logFile: path.join(app.getPath('userData'), 'moves.jsonl'), policyOptions: {} };
+    logFile: path.join(app.getPath('userData'), 'moves.jsonl'), policyOptions: { userProtected: store.data.protect } };
 }
 
 async function openMode(next) {
@@ -117,6 +121,7 @@ const forPage = (id, item) => ({
   id, type: item.type, safe: SAFE.has(item.type), kind: item.kind, name: safeForDisplay(path.basename(item.path)), folder: whereIs(item), reason: safeForDisplay(item.reason),
   size: item.size, files: item.files || 1, created: item.created, modified: item.modified, day: item.day,
   stays: item.keepPath ? `${placeOf(item.keepPath)} \u203a ${safeForDisplay(path.basename(item.keepPath))}` : null,
+  open: item.type === 'temp' ? 'no' : howToOpen(item.path, { isFolder: item.isFolder }),
   preview: item.kind === 'Photo' && hasPreview(item.path)
 });
 const snapshot = () => ({ queue: review.queue, kept: review.kept.length, undecided: review.undecided, canUndo: review.canUndo });
@@ -128,7 +133,8 @@ const keptKey = item => `${item.path}|${item.size}|${item.modified}`;
 function handle(name, work) {
   ipcMain.handle(name, async (event, input) => {
     if (event.senderFrame !== win?.webContents.mainFrame || !event.senderFrame.url.startsWith(`${ORIGIN}/`)) return { error: 'Not allowed' };
-    try { return { ok: await work(input) }; } catch (error) { return { error: error.message }; }
+    // Our own errors are written for people. System errors can contain private paths, so they are reworded.
+    try { return { ok: await work(input) }; } catch (error) { return { error: error.code ? explain('', error).why : error.message }; }
   });
 }
 async function alone(what, work) {
@@ -142,7 +148,7 @@ const idList = (ids, known) => {
 };
 
 async function home() {
-  const policy = createPolicy();
+  const policy = createPolicy({ userProtected: store.data.protect });
   const names = { downloads: 'Downloads', pictures: 'Pictures', desktop: 'Desktop', documents: 'Documents', videos: 'Videos' };
   const places = new Map();
   for (const [key, name] of Object.entries(names)) {
@@ -154,6 +160,7 @@ async function home() {
   const chosen = new Set(store.data.folders);
   return {
     folders: [...places].map(([p, name]) => ({ id: p, name: safeForDisplay(name), path: safeForDisplay(p), chosen: chosen.has(p), blocked: policy.whyBlocked(p) })),
+    protect: store.data.protect.map(p => ({ id: p, path: safeForDisplay(p) })),
     temp: store.data.temp, leftovers: store.data.leftovers, windows: process.platform === 'win32', keptCount: Object.keys(store.data.kept).length
   };
 }
@@ -179,6 +186,14 @@ handle('toggle-folder', async id => {
   store.saveSoon();
   return home();
 });
+handle('protect-folder', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Choose a folder to leave alone', properties: ['openDirectory'] });
+  const folder = !canceled && filePaths[0] ? await real(filePaths[0]) : null;
+  if (folder) { store.data.protect = [...new Set([...store.data.protect, folder])]; store.saveSoon(); }
+  return home();
+});
+handle('unprotect-folder', async id => { store.data.protect = store.data.protect.filter(p => p !== id); store.saveSoon(); return home(); });
+
 handle('set-extras', async input => {
   for (const key of ['temp', 'leftovers']) if (typeof input?.[key] === 'boolean') store.data[key] = input[key];
   store.saveSoon();
@@ -208,7 +223,10 @@ handle('scan', input => alone('looking through your folders', async () => {
   const size = s => (s.type === 'photo' ? 0 : s.size);
   wanted.sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || size(b) - size(a) ||
     (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || (a.path < b.path ? -1 : 1));
-  items = new Map(wanted.map((s, i) => [`f${i}`, s]));
+  // Ids are never reused, so an answer about an old list can never land on a new file.
+  inspector?.close();
+  scanCount++;
+  items = new Map(wanted.map((s, i) => [`s${scanCount}f${i}`, s]));
   review = new ReviewSession(items.keys());
   return {
     practice, items: [...items].map(([id, item]) => forPage(id, item)), review: snapshot(), filesChecked: result.filesChecked,
@@ -242,6 +260,72 @@ handle('show', id => {
   if (item) shell.showItemInFolder(item.path); // shows it in Explorer; never opens or runs it
 });
 
+// Opens a file so the user can see what is in it, then shows a small window for the
+// decision. The page sends only an id; what may be opened is decided here, from the
+// real path on disk right now.
+handle('open', async id => {
+  const item = items.get(id);
+  if (!item) throw new Error('This file is no longer in the list');
+  const how = item.type === 'temp' ? 'no' : howToOpen(item.path, { isFolder: item.isFolder });
+  if (how === 'no') throw new Error('I do not open this type, because opening it could run a program');
+  const info = await fsp.lstat(item.path);
+  const isRight = item.isFolder ? info.isDirectory() : info.isFile();
+  if (!isRight || (await fsp.realpath(item.path)) !== item.path) throw new Error('This file changed since the scan. Please scan again');
+  if (how === 'careful') {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', title: 'Declutter', noLink: true, defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Open it'],
+      message: `Open ${safeForDisplay(path.basename(item.path))}?`,
+      detail: 'This type can carry macros or programs. Open it only if you know where it came from, and do not press "Enable content" or run anything inside.'
+    });
+    if (response !== 1) return { opened: false };
+  }
+  const problem = await shell.openPath(item.path);
+  if (problem) throw new Error('Windows could not open this file. There may be no app for it');
+  showInspector(id);
+  return { opened: true };
+});
+
+function showInspector(id) {
+  inspected = id;
+  if (inspector) { inspector.webContents.send('inspect'); inspector.showInactive(); return; }
+  const { workArea } = screen.getDisplayMatching(win.getBounds());
+  const [width, height] = [360, 210];
+  inspector = new BrowserWindow({
+    width, height, x: workArea.x + workArea.width - width - 24, y: workArea.y + workArea.height - height - 24,
+    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, skipTaskbar: true, show: false,
+    backgroundColor: '#f4c542', title: 'Declutter', icon: path.join(UI, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'inspect-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false }
+  });
+  inspector.once('ready-to-show', () => inspector?.showInactive()); // do not steal focus from the opened file
+  inspector.on('closed', () => { inspector = null; inspected = null; });
+  inspector.loadURL(`${ORIGIN}/inspect.html`);
+}
+const fromInspector = event => inspector && event.senderFrame === inspector.webContents.mainFrame && event.senderFrame.url.startsWith(`${ORIGIN}/`);
+ipcMain.handle('inspect-item', event => {
+  const item = fromInspector(event) && items.get(inspected);
+  return item ? { name: safeForDisplay(path.basename(item.path)), size: item.size } : null;
+});
+ipcMain.handle('inspect-decide', (event, choice) => {
+  if (!fromInspector(event) || !items.has(inspected) || (choice !== 'keep' && choice !== 'delete')) return;
+  win.webContents.send('inspected', { id: inspected, choice }); // the main page records it, so undo works as usual
+  inspector.close();
+  win.show();
+});
+
+handle('apps', async () => {
+  if (mode?.practice) {
+    return { sample: true, apps: [['Old Puzzle Game', 'Example Studio', '1.2', 2.4e9, '2023-02-11'], ['Photo Editor', 'Example Soft', '9.0', 8.1e8, '2024-06-02'],
+      ['Music Player', 'Example Audio', '4.4', 1.2e8, '2025-09-20']].map(([name, publisher, version, size, installed]) => ({ name, publisher, version, size, installed })) };
+  }
+  const apps = await scanner.call('apps');
+  return { sample: false, apps: apps && apps.map(a => ({ ...a, name: safeForDisplay(a.name), publisher: safeForDisplay(a.publisher), version: safeForDisplay(a.version) })) };
+});
+// A fixed Windows Settings page. Declutter never uninstalls anything itself.
+handle('uninstall-page', async () => {
+  if (process.platform !== 'win32') throw new Error('Only on Windows');
+  await shell.openExternal('ms-settings:appsfeatures');
+});
+
 let expected = new Map();
 handle('move', ids => alone('moving files', async () => {
   const queued = new Set(review.queue);
@@ -261,6 +345,7 @@ handle('move', ids => alone('moving files', async () => {
   const gone = result.held.map(h => h.ref);
   review.forget(gone);
   gone.forEach(id => items.delete(id));
+  if (gone.includes(inspected)) inspector?.close();
   return {
     review: snapshot(), moved: gone, size: result.held.reduce((n, h) => n + h.size, 0), cancelled: result.notApproved.length, interrupted: Boolean(result.interrupted),
     problems: result.skipped.map(s => ({ id: s.ref, name: safeForDisplay(path.basename(s.path)), why: s.why }))
@@ -390,6 +475,14 @@ function createWindow() {
     event.preventDefault(); // each move is safe on its own, but let the batch finish
     dialog.showMessageBox(win, { type: 'info', message: 'Declutter is still moving files. Please wait a moment.' });
   });
+  win.on('closed', () => { inspector?.destroy(); win = null; });
+  // A damaged or hostile picture can crash the page that draws it. Start the page again
+  // instead of leaving an empty window; nothing has moved and files are unaffected.
+  let crashes = 0;
+  win.webContents.on('render-process-gone', () => {
+    // Wait a moment: loading from inside the crash event itself is ignored.
+    if (crashes++ < 3) setTimeout(() => win?.loadURL(`${ORIGIN}/index.html`), 300);
+  });
   win.loadURL(`${ORIGIN}/index.html`);
 }
 
@@ -405,7 +498,7 @@ app.on('before-quit', () => { store?.flush(); cache?.flush(); });
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const folder = app.getPath('userData');
-  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], temp: false, leftovers: false, kept: {} });
+  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {} });
   cache = new Store(path.join(folder, 'fingerprints.json'), { prints: {} });
   const own = sessions.defaultSession;
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));

@@ -33,6 +33,8 @@ async function createEngine(options) {
   const holdings = [];
   for (const folder of holdingRoots) {
     await fsp.mkdir(folder, { recursive: true });
+    // On a shared PC, someone else could plant a link here to collect the files we move.
+    if ((await fsp.lstat(folder)).isSymbolicLink()) throw new Error('The Holding Area folder is a link to another place, so it cannot be used');
     const real = await fsp.realpath(folder);
     holdings.push({ folder: real, device: String((await fsp.stat(real, { bigint: true })).dev) });
   }
@@ -40,6 +42,8 @@ async function createEngine(options) {
     ...policyOptions,
     protectedRoots: [...(policyOptions.protectedRoots || []), ...holdings.map(h => h.folder), path.dirname(logFile)]
   });
+  // Putting a file back into a folder the user protected later is fine, so that rule is left out here.
+  const restorePolicy = createPolicy({ ...policyOptions, userProtected: [], protectedRoots: [...(policyOptions.protectedRoots || []), ...holdings.map(h => h.folder), path.dirname(logFile)] });
   const roots = [];
   for (const root of allowedRoots) {
     const real = await fsp.realpath(root);
@@ -57,8 +61,8 @@ async function createEngine(options) {
   const log = (event, data) =>
     writeDurably(logFile, JSON.stringify({ time: new Date().toISOString(), event, ...data }) + '\n', 'a');
 
-  function assertAllowed(filePath) {
-    const reason = policy.whyBlocked(filePath);
+  function assertAllowed(filePath, rules = policy) {
+    const reason = rules.whyBlocked(filePath);
     if (reason) throw new Blocked(reason);
     if (!roots.some(root => policy.isInside(filePath, root))) throw new Blocked('Outside the folders you chose');
   }
@@ -260,14 +264,15 @@ async function createEngine(options) {
           const id = entry.name.match(FOLDER_ID)?.[1];
           if (!id || !ID_PATTERN.test(id)) return;
           const folder = path.join(holding.folder, entry.name);
-          const content = await identify(path.join(folder, CONTENT)).catch(error => {
-            if (error.code === 'ENOENT') return null; // never moved, or already restored
-            throw error;
-          });
-          if (!content) return;
+          // One damaged or tampered record must never hide the others, so each stands alone.
           try {
-            const info = JSON.parse(await fsp.readFile(path.join(folder, 'info.json'), 'utf8'));
-            if (info.id !== id || typeof info.originalPath !== 'string') throw new Error('bad record');
+            const content = await fsp.lstat(path.join(folder, CONTENT)).catch(error => {
+              if (error.code === 'ENOENT') return null; // never moved, or already restored
+              throw error;
+            });
+            if (!content) return;
+            const info = await readRecord(path.join(folder, 'info.json'), id);
+            if (info.isFolder ? !content.isDirectory() : !content.isFile()) throw new Error('bad record');
             held.push({ ...info, folder, name: safeForDisplay(path.basename(info.originalPath)), kind: info.isFolder ? 'App folder' : kindOf(info.originalPath) });
           } catch {
             problems.push({ id, folder, why: 'The file is safe, but its record cannot be read' });
@@ -285,10 +290,10 @@ async function createEngine(options) {
     if (!item) throw new Blocked('This file is not in the Holding Area');
     // info.json could have been edited by something else, so check it like any other input.
     if (item.isFolder) {
-      const reason = policy.whyFolderBlocked(item.originalPath, parents);
+      const reason = restorePolicy.whyFolderBlocked(item.originalPath, parents);
       if (reason) throw new Blocked(reason);
     } else {
-      assertAllowed(item.originalPath);
+      assertAllowed(item.originalPath, restorePolicy);
       let parent = path.dirname(item.originalPath);
       while (!(await fsp.stat(parent).catch(() => null))) parent = path.dirname(parent);
       const realParent = await fsp.realpath(parent);
@@ -311,6 +316,17 @@ async function createEngine(options) {
   });
 }
 
+// info.json sits on disk where other programs can edit it. Accept only the fields we
+// wrote, with the types we wrote.
+async function readRecord(file, id) {
+  if ((await fsp.lstat(file)).size > 64 * 1024) throw new Error('bad record');
+  const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
+  const text = ['id', 'originalPath', 'sha256', 'reason', 'heldAt'];
+  if (!raw || raw.id !== id || text.some(key => typeof raw[key] !== 'string') || !Number.isFinite(raw.size)) throw new Error('bad record');
+  if (Number.isNaN(Date.parse(raw.heldAt)) || !path.isAbsolute(raw.originalPath)) throw new Error('bad record');
+  return { id, originalPath: raw.originalPath, sha256: raw.sha256, reason: raw.reason, heldAt: raw.heldAt, size: raw.size, isFolder: raw.isFolder === true };
+}
+
 function explain(filePath, error, ref = null) {
   const byCode = {
     ENOENT: 'The file no longer exists',
@@ -324,4 +340,4 @@ function explain(filePath, error, ref = null) {
   return { ref, path: safeForDisplay(filePath), why };
 }
 
-module.exports = { createEngine, Blocked };
+module.exports = { createEngine, Blocked, explain };

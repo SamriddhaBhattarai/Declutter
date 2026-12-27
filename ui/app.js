@@ -9,6 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const PAGE = 300; // draw at most this many at once, so huge folders stay quick
 
 const state = {
+  alike: null, apps: null,
   screen: 'start', home: null, scan: null, items: new Map(), piles: [], review: null,
   streak: 0, offer: false, picked: new Set(), unticked: new Set(), held: null, chosen: new Set(), limit: PAGE, shownSize: 0
 };
@@ -63,7 +64,7 @@ api.onProgress(p => {
   $('working-text').textContent = p.files ? `${p.stage}: ${many(p.files, 'file')} so far` : p.total ? `${p.stage}: ${p.done} of ${p.total}` : p.stage;
   if (p.total) { $('working-bar').max = p.total; $('working-bar').value = p.done; } else $('working-bar').removeAttribute('value');
 });
-$('working-stop').addEventListener('click', () => api.cancelScan());
+$('working-stop').addEventListener('click', () => { if (state.screen !== 'gallery') api.cancelScan(); });
 
 // ------------------------------------------------------------ pictures
 
@@ -138,7 +139,7 @@ function takeScan(scan) {
     ? { ids: temp.map(t => t.id), item: { ...i, name: many(temp.length, 'temporary file'), size: temp.reduce((n, t) => n + t.size, 0), group: temp } }
     : { ids: [i.id], item: i }));
   Object.assign(state, { streak: 0, offer: false, limit: PAGE, shownSize: 0 });
-  state.picked.clear(); state.unticked.clear();
+  state.picked.clear(); state.unticked.clear(); prints.clear(); small.clear();
   takeReview(scan.review);
 }
 function takeReview(review) {
@@ -163,7 +164,7 @@ async function startScan(input) {
 
 function go(screen) {
   if (screen !== state.screen) state.limit = PAGE;
-  if (screen !== 'gallery') state.picked.clear();
+  if (screen !== 'gallery') { state.picked.clear(); state.alike = null; }
   Object.assign(state, { screen, offer: false, streak: 0 });
   render();
   $('main').scrollTop = 0;
@@ -172,18 +173,18 @@ function go(screen) {
 
 function render() {
   const queued = state.review?.queue.length || 0;
-  const tabs = [['start', 'Start'], ['sort', 'Sort'], ['box', `Box (${queued})`], ['held', state.held ? `Holding Area (${state.held.held.length})` : 'Holding Area']];
+  const tabs = [['start', 'Start'], ['sort', 'Sort'], ['box', `Box (${queued})`], ['held', state.held ? `Holding Area (${state.held.held.length})` : 'Holding Area'], ['apps', 'Apps']];
   $('tabs').replaceChildren(...tabs.map(([key, label]) => {
     const here = state.screen === key || (key === 'sort' && state.screen === 'gallery');
-    const button = el('button', { onclick: () => (key === 'held' ? openHeld() : go(key)), disabled: !state.scan && (key === 'sort' || key === 'box') }, label);
+    const button = el('button', { onclick: () => (key === 'held' ? openHeld() : key === 'apps' ? openApps() : go(key)), disabled: !state.scan && (key === 'sort' || key === 'box') }, label);
     if (here) button.setAttribute('aria-current', 'page');
     return button;
   }));
-  $('main').replaceChildren({ start: startScreen, sort: sortScreen, gallery: galleryScreen, box: boxScreen, held: heldScreen }[state.screen]());
+  $('main').replaceChildren({ start: startScreen, sort: sortScreen, gallery: galleryScreen, box: boxScreen, held: heldScreen, apps: appsScreen }[state.screen]());
 }
 const heading = text => el('h1', { tabIndex: -1 }, text);
 
-const NAMES = { duplicate: 'Exact duplicates', temp: 'Temporary files', installer: 'Old installers', leftover: 'App leftovers', screenshot: 'Old screenshots', photo: 'Photos to review' };
+const NAMES = { duplicate: 'Exact duplicates', temp: 'Temporary files', installer: 'Old installers', large: 'Large files and videos', leftover: 'App leftovers', screenshot: 'Old screenshots', photo: 'Photos to review' };
 // Two plain groups, so nobody has to guess how careful to be.
 const GROUPS = {
   safe: { title: 'Safe to clear', text: 'You lose nothing by deleting these.' },
@@ -194,12 +195,13 @@ const WHAT_IF = {
   duplicate: 'You lose nothing. An identical copy stays.',
   temp: 'Programs made these for themselves and left them behind.',
   installer: 'Apps you already installed keep working. Keep this if you could not download it again.',
+  large: 'Only you know if you still need this. It takes up a lot of space.',
   leftover: 'Delete it only if you removed this app and do not want its settings back.',
   screenshot: 'Only you know if you still need this.',
   photo: 'Only you know if this photo matters to you.'
 };
 const label = item => el('div', { className: `label ${groupOf(item)}` }, GROUPS[groupOf(item)].title);
-const TYPE_ART = { duplicate: 'archive', installer: 'setup', temp: 'temp', leftover: 'leftover', screenshot: 'shot', photo: 'photo' };
+const TYPE_ART = { large: 'video', duplicate: 'archive', installer: 'setup', temp: 'temp', leftover: 'leftover', screenshot: 'shot', photo: 'photo' };
 
 function startScreen() {
   const { scan, home } = state;
@@ -265,6 +267,9 @@ function chooseScreen(home) {
         el('button', { onclick: async () => { state.home = await ask('addFolder') || home; render(); } }, 'Add a folder'),
         state.scan && el('button', { className: 'link', onclick: () => { state.choosing = false; render(); } }, 'Back'))),
     el('aside', {},
+      el('h2', {}, 'Never touch'), el('div', {}, home.protect.length ? 'I leave these folders alone:' : 'Have a folder I should always leave alone?'),
+      home.protect.map(p => el('div', {}, el('strong', {}, p.path), ' ', el('button', { className: 'link', onclick: async () => { state.home = await ask('unprotectFolder', p.id) || home; render(); } }, 'Remove'))),
+      el('button', { onclick: async () => { state.home = await ask('protectFolder') || home; render(); } }, 'Protect a folder'),
       el('h2', {}, 'New here?'), el('div', {}, 'Try it with pretend files first. Nothing of yours is touched.'),
       el('button', { onclick: () => { state.choosing = false; startScan({ practice: true }); } }, 'Practise first'),
       el('h2', {}, 'How it works'), el('div', {}, 'Files you delete go to a Holding Area on your own computer. You can put them back whenever you like.'),
@@ -317,6 +322,28 @@ function sortScreen() {
     el('div', { className: 'pile' }, pile ? `Drag it to the box or the album, or press the \u2190 and \u2192 keys. Left: ${counts}.` : ''));
 }
 
+// Opening shows what is inside, in the app Windows normally uses for that file.
+const canOpen = item => item.open === 'view' || item.open === 'careful' || item.open === 'folder';
+async function openItem(item) {
+  const result = await ask('open', item.id);
+  if (result?.opened) toast('Opened. Use the small window to keep or delete it when you have looked.');
+}
+function openLinks(item) {
+  return el('div', { className: 'links' },
+    canOpen(item) ? el('button', { onclick: () => openItem(item) }, item.open === 'folder' ? 'Look inside' : 'Open and check')
+      : el('span', {}, item.type === 'installer' ? 'Not opened here, because opening an installer runs it.' : 'Not opened here, because this type could run a program.'),
+    el('button', { className: 'link', onclick: () => ask('show', item.id) }, 'Show in folder'));
+}
+api.onInspected(async ({ id, choice }) => {
+  if (!state.items.has(id)) return;
+  const review = await ask('decide', { ids: [id], choice });
+  if (!review) return;
+  takeReview(review);
+  if (state.screen === 'gallery') state.picked.delete(id);
+  render();
+  toast(`${state.items.get(id).name}: ${choice === 'delete' ? 'put in the box' : 'kept'}`);
+});
+
 function card(pile, box, album) {
   const { item } = pile;
   const facts = [
@@ -328,10 +355,10 @@ function card(pile, box, album) {
     item.type === 'leftover' && el('div', {}, `${many(item.files, 'file')} inside`),
     item.stays && el('div', { className: 'stays' }, 'This copy stays: ', el('strong', {}, item.stays)),
     item.group ? el('div', { className: 'list' }, item.group.slice(0, PAGE).map(t => el('div', {}, `${t.name}, ${sizeText(t.size)}`)))
-      : el('button', { className: 'link', onclick: () => ask('show', item.id) }, 'Show it in its folder')
+      : openLinks(item)
   ];
   // Never let someone delete a photo while thinking they have seen it.
-  const unseen = el('div', { className: 'careful', hidden: !(item.kind === 'Photo' && !item.preview) }, 'I cannot show this picture. Open it from its folder before you decide.');
+  const unseen = el('div', { className: 'careful', hidden: !(item.kind === 'Photo' && !item.preview) }, 'I cannot show this picture. Press Open and check before you decide.');
   facts.splice(3, 0, unseen, item.name.includes('\ufffd') && el('div', { className: 'careful' }, 'Careful: this name uses hidden characters, which can disguise what a file is.'));
   const no = el('div', { className: 'stamp no', ariaHidden: 'true' }, 'Delete');
   const yes = el('div', { className: 'stamp yes', ariaHidden: 'true' }, 'Keep');
@@ -415,8 +442,54 @@ function countTo(node, target) {
 
 // ---------------- Gallery
 
+// Look-alikes: shrink each photo to 9 x 8 grey dots and note whether each dot is
+// brighter than the next. Similar photos give nearly the same 64 answers. This can only
+// say "similar", never "the same", so nothing is picked for the user.
+const prints = new Map();
+const tiny = new OffscreenCanvas(9, 8).getContext('2d', { willReadFrequently: true });
+async function printOf(item) {
+  if (prints.has(item.id)) return prints.get(item.id);
+  let print = null;
+  try {
+    const bitmap = await loadSmall(`/photo/${item.id}`);
+    tiny.drawImage(bitmap, 0, 0, 9, 8);
+    const { data } = tiny.getImageData(0, 0, 9, 8);
+    const grey = i => data[i * 4] * 3 + data[i * 4 + 1] * 6 + data[i * 4 + 2];
+    print = [];
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) print.push(grey(y * 9 + x) > grey(y * 9 + x + 1) + 20 ? 1 : 0);
+    // An almost plain picture (a dark or blank photo) would look like every other plain one.
+    const ones = print.reduce((n, b) => n + b, 0);
+    if (ones < 6 || ones > 58) print = null;
+  } catch { /* cannot be shown: leave it out */ }
+  prints.set(item.id, print);
+  return print;
+}
+async function findAlike() {
+  const photos = openPhotos().filter(p => p.preview);
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  $('working-stop').addEventListener('click', stop, { once: true });
+  const groups = [];
+  for (let i = 0; i < photos.length && !stopped; i += 4) {
+    working(`Comparing photos: ${i} of ${photos.length}`, true);
+    const some = photos.slice(i, i + 4);
+    const found = await Promise.all(some.map(printOf));
+    found.forEach((print, n) => {
+      if (!print) return;
+      const near = groups.find(g => g.print.reduce((d, bit, k) => d + (bit !== print[k]), 0) <= 5);
+      if (near) near.ids.push(some[n].id); else groups.push({ print, ids: [some[n].id] });
+    });
+  }
+  $('working-stop').removeEventListener('click', stop);
+  working(null);
+  state.alike = groups.filter(g => g.ids.length > 1).map(g => g.ids.sort((a, b) => state.items.get(b).size - state.items.get(a).size));
+  if (!state.alike.length) { state.alike = null; toast('No look-alike photos were found'); }
+  state.picked.clear();
+  render();
+}
+
 function galleryScreen() {
-  const photos = openPhotos();
+  const photos = state.alike ? state.alike.flat().filter(id => state.open.has(id)).map(id => state.items.get(id)) : openPhotos();
   const shown = photos.slice(0, state.limit);
   const buttons = [];
   const bar = el('strong');
@@ -426,7 +499,7 @@ function galleryScreen() {
     const n = state.picked.size;
     bar.textContent = n ? `${many(n, 'photo')} picked, ${sizeText(total([...state.picked]))}` : 'No photos picked yet';
     add.disabled = !n;
-    for (const b of dayButtons) b.node.textContent = b.ids.every(id => state.picked.has(id)) ? 'Unpick all' : 'Pick all';
+    for (const b of dayButtons) b.node.textContent = b.ids.every(id => state.picked.has(id)) ? 'Unpick' : b.label;
   };
 
   // Hold and drag: everything between the first photo and the one under the pointer.
@@ -444,12 +517,17 @@ function galleryScreen() {
   buttons.forEach((b, i) => { b.dataset.i = i; });
 
   const dayButtons = [];
-  const days = [...new Set(shown.map(p => p.day))].map(day => {
-    const ids = shown.filter(p => p.day === day).map(p => p.id);
-    const all = el('button', { className: 'link', onclick: () => { const on = !ids.every(id => state.picked.has(id)); ids.forEach(id => (on ? state.picked.add(id) : state.picked.delete(id))); update(); } });
-    dayButtons.push({ node: all, ids });
-    return el('section', {}, el('div', { className: 'row' }, el('h2', { className: 'day' }, dayText(day)), el('span', {}, many(ids.length, 'photo')), all),
-      el('div', { className: 'thumbs' }, shown.map((p, i) => (p.day === day ? buttons[i] : null))));
+  const inView = new Set(shown.map(p => p.id));
+  const sets = state.alike
+    ? state.alike.map(ids => ids.filter(id => inView.has(id))).filter(ids => ids.length > 1).map(ids => ({ title: 'Look-alikes', ids, from: 1 }))
+    : [...new Set(shown.map(p => p.day))].map(day => ({ title: dayText(day), ids: shown.filter(p => p.day === day).map(p => p.id), from: 0 }));
+  const places = new Map(shown.map((p, i) => [p.id, i]));
+  const days = sets.map(({ title, ids, from }) => {
+    const some = ids.slice(from); // for look-alikes, the biggest one is left for the user to keep
+    const all = el('button', { className: 'link', onclick: () => { const on = !some.every(id => state.picked.has(id)); some.forEach(id => (on ? state.picked.add(id) : state.picked.delete(id))); update(); } });
+    dayButtons.push({ node: all, ids: some, label: from ? 'Pick all but the biggest' : 'Pick all' });
+    return el('section', {}, el('div', { className: 'row' }, el('h2', { className: 'day' }, title), el('span', {}, many(ids.length, 'photo')), all),
+      el('div', { className: 'thumbs' }, ids.map(id => buttons[places.get(id)])));
   });
 
   const area = el('div', { className: 'groups' }, days.length ? days : el('p', { className: 'lead' }, 'No photos left in the pile.'),
@@ -465,7 +543,8 @@ function galleryScreen() {
   area.addEventListener('pointerup', () => { drag = null; });
   update();
   return el('div', { className: 'narrow' },
-    el('div', { className: 'row' }, el('div', { className: 'grow' }, heading('Pick many photos'), el('p', { className: 'lead' }, 'Hold and drag across them. Click one to put it back.')),
+    el('div', { className: 'row' }, el('div', { className: 'grow' }, heading('Pick many photos'), el('p', { className: 'lead' }, state.alike ? 'These look similar but are not identical. Compare them, then hold and drag to pick.' : 'Hold and drag across them. Click one to put it back.')),
+      el('button', { disabled: !state.alike && openPhotos().length < 2, onclick: () => { if (state.alike) { state.alike = null; state.picked.clear(); render(); } else findAlike(); } }, state.alike ? 'Show by day' : 'Find look-alikes'),
       el('button', { onclick: () => go('sort') }, 'Back to one by one')),
     area, el('div', { className: 'row bar' }, bar, add));
 }
@@ -514,6 +593,7 @@ function boxScreen() {
         el('span', {}, el('strong', {}, item.name), `${item.kind} in ${item.folder}`),
         el('span', {}, el('span', { className: 'why' }, item.reason), item.stays && el('div', { className: 'stays' }, `This copy stays: ${item.stays}`)),
         el('span', {}, el('strong', {}, sizeText(item.size)), item.group ? 'All together' : `Changed ${shortDate(item.modified)}`, item.group ? null : el('div', {}, `Added ${shortDate(item.created)}`))),
+      canOpen(item) && el('button', { className: 'link', onclick: () => openItem(item) }, item.open === 'folder' ? 'Look inside' : 'Open and check'),
       item.group && el('details', {}, el('summary', {}, 'See every file'), el('div', {}, item.group.slice(0, 2000).map(t => el('div', {}, `${t.name}, ${sizeText(t.size)}, ${date(t.modified)}`)))));
     line.classList.toggle('unticked', state.unticked.has(ids[0]));
     return line;
@@ -530,6 +610,29 @@ function boxScreen() {
     piles.length ? [receipt('yours'), receipt('safe')] : el('div', {}, el('button', { className: 'big dark', onclick: () => go('sort') }, 'Back to sorting')),
     piles.length > state.limit && el('div', {}, el('button', { onclick: () => { state.limit += PAGE; render(); } }, `Show more, ${(piles.length - state.limit).toLocaleString()} left`)),
     piles.length > 0 && el('div', { className: 'row bar' }, text, el('button', { className: 'link', onclick: () => go('sort') }, 'Go back'), move));
+}
+
+// ---------------- Apps
+
+async function openApps() {
+  working('Reading the list of installed apps');
+  const result = await ask('apps');
+  working(null);
+  if (!result) return;
+  state.apps = result;
+  go('apps');
+}
+function appsScreen() {
+  const { apps, sample } = state.apps;
+  const table = apps?.length > 0 && el('table', { className: 'apps' },
+    el('thead', {}, el('tr', {}, ['App', 'Made by', 'Version', 'Size', 'Installed'].map(t => el('th', { scope: 'col' }, t)))),
+    el('tbody', {}, apps.map(a => el('tr', {}, el('td', {}, el('strong', {}, a.name)), el('td', {}, a.publisher || 'Unknown'), el('td', {}, a.version || '-'),
+      el('td', {}, a.size ? sizeText(a.size) : 'Unknown'), el('td', {}, a.installed ? shortDate(`${a.installed}T12:00`) : 'Unknown')))));
+  return el('div', { className: 'narrow' },
+    el('div', { className: 'row' }, el('div', { className: 'grow' }, heading('Your installed apps'),
+      el('p', { className: 'lead' }, sample ? 'These are examples, because you are using practice files.' : 'Biggest first. Windows does not say reliably when you last used an app, so that is for you to judge. I never uninstall anything myself.')),
+      apps && el('button', { className: 'big dark', onclick: () => ask('uninstallPage') }, 'Uninstall in Windows Settings')),
+    table ? el('div', { className: 'receipt' }, table) : el('p', { className: 'lead' }, apps ? 'No apps were found.' : 'The app list is only available on Windows.'));
 }
 
 // ---------------- Holding Area
@@ -600,6 +703,7 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey) { if (e.key === 'z') undo(); return; }
   if (e.key === 'ArrowLeft') throwCard('delete');
   if (e.key === 'ArrowRight') throwCard('keep');
+  if (e.key === 'o' && currentPile() && canOpen(currentPile().item)) openItem(currentPile().item);
 });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => e.preventDefault());

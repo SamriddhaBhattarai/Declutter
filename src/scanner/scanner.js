@@ -17,6 +17,12 @@ const MIN_AGE_DAYS = 30;
 // Smaller images are usually icons and web graphics, not photos someone took.
 const MIN_PHOTO_BYTES = 50 * 1024;
 
+const LARGE_BYTES = 200 * 1024 * 1024;
+const LARGE_VIDEO_BYTES = 50 * 1024 * 1024;
+// Only things a person can recognise and judge. A large unknown file may be a database
+// or a virtual machine that some program needs.
+const LARGE_KINDS = new Set(['Video', 'Archive', 'Audio', 'Document', 'Photo']);
+
 const PACKAGE_INSTALLERS = new Set(['.msi', '.msix', '.msixbundle', '.appx', '.appxbundle']);
 const INSTALLER_NAME = /(?<!\p{L})(setup|installer|install)(?!\p{L})|(setup|installer)$/iu;
 const SCREENSHOT_NAME = /^(screen ?shot|screen capture|snip)(?!\p{L})/iu;
@@ -192,6 +198,9 @@ function classify(file, { downloads, now, policy }) {
   }
   if (isScreenshot(file)) {
     return oldEnough ? toSuggestion(file, 'screenshot', `Screenshot, not changed since ${localDay(file.modified)}`) : null;
+  }
+  if (oldEnough && LARGE_KINDS.has(file.kind) && file.size >= (file.kind === 'Video' ? LARGE_VIDEO_BYTES : LARGE_BYTES)) {
+    return toSuggestion(file, 'large', `Large ${file.kind.toLowerCase()}, not changed since ${localDay(file.modified)}`);
   }
   if (file.kind === 'Photo' && file.size >= MIN_PHOTO_BYTES) {
     return toSuggestion(file, 'photo', 'Photo for you to review');

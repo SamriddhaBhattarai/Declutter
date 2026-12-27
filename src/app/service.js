@@ -4,8 +4,8 @@
 
 const { scan } = require('../scanner/scanner');
 const { scanTemp, scanLeftovers } = require('../scanner/extras');
-const { listInstalledApps } = require('./installed-apps');
-const { createEngine } = require('../engine');
+const { listInstalledApps, listAppDetails } = require('./installed-apps');
+const { createEngine, explain } = require('../engine');
 
 const role = process.argv[2];
 const port = process.parentPort;
@@ -28,6 +28,7 @@ const askUser = details => new Promise((resolve, reject) => {
 });
 
 const jobs = role === 'scan' ? {
+  apps: () => listAppDetails(),
   async scan({ main, temp, leftovers }) {
     const result = main.folders.length ? await scan({ ...main, onProgress: progress })
       : { suggestions: [], skipped: [], filesChecked: 0, remembered: main.remembered };
@@ -63,6 +64,6 @@ port.on('message', async ({ data }) => {
   try {
     port.postMessage({ id: data.id, result: await jobs[data.job](data.input) });
   } catch (error) {
-    port.postMessage({ id: data.id, error: error.message || 'Something went wrong' });
+    port.postMessage({ id: data.id, error: error.code ? explain('', error).why : error.message || 'Something went wrong' });
   }
 });

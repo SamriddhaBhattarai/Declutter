@@ -199,3 +199,11 @@ test('a second scan reuses fingerprints, but not for a file that changed', async
   fs.utimesSync(b, 1e9, 1e9);
   assert.equal((await s.run({ remembered: first.remembered })).suggestions.length, 0);
 });
+
+test('large files: only recognisable kinds, big enough, and not new', async t => {
+  const s = setup(t);
+  const sparse = (name, mb) => fs.truncateSync(s.file(name), mb * 1024 * 1024);
+  sparse('film.mp4', 60); sparse('clip.mp4', 20); sparse('old.zip', 210); sparse('small.zip', 60); sparse('machine.vdi', 300); sparse('game.exe', 300);
+  assert.deepEqual(names(await s.run(), 'large'), ['film.mp4', 'old.zip']);
+  assert.deepEqual(names(await s.run({ now: Date.now() })), []);
+});

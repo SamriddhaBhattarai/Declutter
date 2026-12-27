@@ -30,7 +30,20 @@ never(scanner, {
 never(ui, { 'HTML made from text': /innerHTML|outerHTML|insertAdjacentHTML|document\.write/ });
 never(app, {
   'weakened window security': /nodeIntegration:\s*true|contextIsolation:\s*false|sandbox:\s*false|webSecurity:\s*false|no-sandbox/,
-  'opening of files or websites': /shell\.(openPath|openExternal)/
+});
+
+test('files are opened in exactly one place, after the type check', () => {
+  const main = app.find(f => f.name === 'src/app/main.js').code;
+  assert.equal(app.map(f => f.code).join('').match(/shell\.openPath\(/g).length, 1);
+  assert.ok(main.indexOf("if (how === 'no') throw") < main.indexOf('shell.openPath('));
+});
+
+test('file ids are different in every scan', () => {
+  assert.match(app.find(f => f.name === 'src/app/main.js').code, /`s\$\{scanCount\}f\$\{i\}`/);
+});
+
+test('the only outside link is the fixed Windows uninstall page', () => {
+  assert.deepEqual(app.map(f => f.code).join('').match(/openExternal\([^)]*\)/g), ["openExternal('ms-settings:appsfeatures')"]);
 });
 
 test('only one program can be run: the fixed Windows registry reader, without a shell', () => {

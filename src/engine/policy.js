@@ -48,6 +48,7 @@ function createPolicy(options = {}) {
     path = nodePath,
     env = process.env,
     protectedRoots = [],
+    userProtected = [], // folders the user asked Declutter to leave alone
     openLocations = [], // system places the user agreed to include, such as their Temp folder
     exists = fs.existsSync,
     projectSearchStop = null // tests and the demo use this; the real app leaves it null
@@ -99,6 +100,7 @@ function createPolicy(options = {}) {
     // Windows silently drops trailing dots and spaces, so "Windows." means "Windows".
     if (isWindows && segments.some(s => /[. ]$/.test(s))) return 'Path has an unsafe ending';
 
+    if (userProtected.some(r => isInside(filePath, r))) return 'You asked me to leave this alone';
     const opened = openLocations.some(r => isInside(filePath, r) && comparable(filePath) !== comparable(r));
     if (!opened && segments.some(s => SYSTEM_FOLDERS.has(s.toLowerCase()))) return 'Windows or app data location';
     if (!opened && systemRoots.some(r => isInside(filePath, r))) return 'Windows or app data location';
@@ -121,6 +123,7 @@ function createPolicy(options = {}) {
     if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath)) return 'Not a valid path';
     if (!parents.some(p => comparable(p) === comparable(path.dirname(folderPath)))) return 'Only app-data folders can be moved whole';
     const name = path.basename(folderPath);
+    if (userProtected.some(r => isInside(folderPath, r) || isInside(r, folderPath))) return 'You asked me to leave this alone';
     if (KEEP_APP_FOLDERS.has(name.toLowerCase())) return 'Shared or important app data';
     if (CLOUD_FOLDER.test(name)) return 'Cloud-synced folder: removing it here could remove it from every device';
     if (SENSITIVE_NAME.test(name.replace(/[_\-.]+/g, ' '))) return 'Name suggests an important personal document';

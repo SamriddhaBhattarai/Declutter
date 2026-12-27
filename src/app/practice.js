@@ -30,6 +30,7 @@ function makePractice(base) {
   write('Downloads/history essay.pdf', 'pretend essay '.repeat(9000), '2026-02-02T09:00');
   write('Documents/history essay.pdf', 'pretend essay '.repeat(9000), '2026-02-02T09:00');
   write('Downloads/PhotoEditorSetup.exe', Buffer.alloc(18 * 1024 * 1024, 'not a real program '), '2026-01-09T12:00');
+  write('Downloads/lecture recording.mp4', Buffer.alloc(52 * 1024 * 1024, 'pretend video '), '2026-01-20T12:00');
   write('Pictures/Screenshots/Screenshot 2026-02-18.png', photo('shot', 1, 200), '2026-02-18T12:00');
   write('Pictures/Screenshots/Screenshot 2026-07-02.png', photo('shot', 2, 150), '2026-07-02T12:00');
   for (let i = 0; i < 20; i++) {

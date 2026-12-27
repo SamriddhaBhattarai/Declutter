@@ -21,6 +21,33 @@ function parseRegistry(text) {
   return names.filter(Boolean);
 }
 
+// The same registry text, as a list people can read. Windows' own parts are left out.
+function parseApps(text) {
+  const apps = [];
+  for (const block of text.split(/\r?\n(?=HKEY_)/)) {
+    const value = {};
+    for (const line of block.split(/\r?\n/)) {
+      const match = line.match(/^\s+(\w+)\s+REG_\w+\s+(.+)$/);
+      if (match) value[match[1]] = match[2].trim();
+    }
+    if (!value.DisplayName || value.SystemComponent === '0x1' || value.ParentKeyName) continue;
+    const day = (value.InstallDate || '').match(/^(\d{4})(\d\d)(\d\d)$/);
+    apps.push({
+      name: value.DisplayName, publisher: value.Publisher || '', version: value.DisplayVersion || '',
+      size: (Number(value.EstimatedSize) || 0) * 1024, installed: day ? `${day[1]}-${day[2]}-${day[3]}` : ''
+    });
+  }
+  return apps;
+}
+
+async function listAppDetails(env = process.env) {
+  if (process.platform !== 'win32' || !env.SystemRoot) return null;
+  const regExe = path.join(env.SystemRoot, 'System32', 'reg.exe');
+  const texts = (await Promise.all(KEYS.map(key => readKey(regExe, key)))).filter(Boolean);
+  const unique = new Map(texts.flatMap(parseApps).map(a => [`${a.name}|${a.version}`, a]));
+  return [...unique.values()].sort((a, b) => b.size - a.size || (a.name < b.name ? -1 : 1));
+}
+
 function readKey(regExe, key) {
   return new Promise(resolve => {
     execFile(regExe, ['query', key, '/s'], { windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024 },
@@ -46,4 +73,4 @@ async function listInstalledApps(env = process.env) {
   return [...new Set(names)];
 }
 
-module.exports = { listInstalledApps, parseRegistry };
+module.exports = { listInstalledApps, listAppDetails, parseRegistry, parseApps };

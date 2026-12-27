@@ -1,3 +1,4 @@
 node_modules/
 .test-files/
 .demo/
+.security-audit/
