@@ -28,6 +28,11 @@ Choose **Practise first** to try everything with pretend files.
 | Temporary files (optional) | Only types that programs make for themselves, such as `.tmp` and `.log`, unused for 7 days |
 | App leftovers (optional) | App-data folders with no matching installed app, unused for 90 days, with nothing personal inside |
 
+The app puts every suggestion in one of two groups:
+
+- **Safe to clear:** duplicates and temporary files. You lose nothing by deleting them.
+- **Your decision:** installers, app leftovers, screenshots and photos. Only you know if you still need them.
+
 A file is never suggested just for being old. System folders, cloud-synced folders, network drives, code projects, game asset packs, program folders, password files and names that suggest important documents are left alone.
 
 ## Safety rules

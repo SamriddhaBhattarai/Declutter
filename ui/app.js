@@ -183,7 +183,22 @@ function render() {
 }
 const heading = text => el('h1', { tabIndex: -1 }, text);
 
-const NAMES = { duplicate: 'Exact duplicates', installer: 'Old installers', temp: 'Temporary files', leftover: 'App leftovers', screenshot: 'Old screenshots', photo: 'Photos to review' };
+const NAMES = { duplicate: 'Exact duplicates', temp: 'Temporary files', installer: 'Old installers', leftover: 'App leftovers', screenshot: 'Old screenshots', photo: 'Photos to review' };
+// Two plain groups, so nobody has to guess how careful to be.
+const GROUPS = {
+  safe: { title: 'Safe to clear', text: 'You lose nothing by deleting these.' },
+  yours: { title: 'Your decision', text: 'Only you know if you still need these. If unsure, keep them.' }
+};
+const groupOf = item => (item.safe ? 'safe' : 'yours');
+const WHAT_IF = {
+  duplicate: 'You lose nothing. An identical copy stays.',
+  temp: 'Programs made these for themselves and left them behind.',
+  installer: 'Apps you already installed keep working. Keep this if you could not download it again.',
+  leftover: 'Delete it only if you removed this app and do not want its settings back.',
+  screenshot: 'Only you know if you still need this.',
+  photo: 'Only you know if this photo matters to you.'
+};
+const label = item => el('div', { className: `label ${groupOf(item)}` }, GROUPS[groupOf(item)].title);
 const TYPE_ART = { duplicate: 'archive', installer: 'setup', temp: 'temp', leftover: 'leftover', screenshot: 'shot', photo: 'photo' };
 
 function startScreen() {
@@ -192,17 +207,25 @@ function startScreen() {
   const left = state.open.size;
   const groups = Object.keys(NAMES).map(type => ({ type, list: scan.items.filter(i => i.type === type && state.items.has(i.id)) })).filter(g => g.list.length);
   const none = scan.items.length === 0;
+  const safeLeft = scan.items.filter(i => i.safe && state.open.has(i.id)).map(i => i.id);
+  const part = key => {
+    const mine = groups.filter(g => groupOf(g.list[0]) === key);
+    return mine.length > 0 && el('section', { className: 'part' },
+      el('div', { className: 'row' }, el('h2', { className: `label big ${key}` }, GROUPS[key].title), el('span', { className: 'grow' }, GROUPS[key].text),
+        key === 'safe' && safeLeft.length > 0 && el('button', { onclick: () => boxSafe(safeLeft) }, 'Put all of these in the box')),
+      el('div', { className: 'tiles' }, mine.map(g => el('div', { className: 'print' },
+        g.list[0].preview ? picture(g.list[0]) : drawing(TYPE_ART[g.type]),
+        el('h2', {}, NAMES[g.type]), el('div', {}, `${many(g.list.length, 'file')}, ${sizeText(g.list.reduce((n, i) => n + i.size, 0))}`)))));
+  };
   return el('div', { className: 'start' },
     el('section', {},
       el('div', {}, heading(none ? 'Nothing to tidy up here' : `I found ${many(scan.items.length, 'file')} for you to sort`),
         el('p', { className: 'lead' }, none ? 'These folders look tidy already. You could try another folder.' : 'Nothing has moved. You decide on every file, and you can get it back from the Holding Area.')),
-      el('div', { className: 'tiles' }, groups.map(g => el('div', { className: 'print' },
-        g.list[0].preview ? picture(g.list[0]) : drawing(TYPE_ART[g.type]),
-        el('h2', {}, NAMES[g.type]), el('div', {}, `${many(g.list.length, 'file')}, ${sizeText(g.list.reduce((n, i) => n + i.size, 0))}`)))),
       el('div', { className: 'row' },
         !none && el('button', { className: 'big dark', onclick: () => go(left ? 'sort' : 'box') }, left ? (left < scan.items.length ? 'Keep sorting' : 'Start sorting') : 'Look in the box'),
         el('button', { onclick: () => { state.choosing = true; openHome(); } }, 'Choose other folders'),
-        scan.practice && el('button', { onclick: () => startScan({ practice: true, fresh: true }) }, 'New practice files'))),
+        scan.practice && el('button', { onclick: () => startScan({ practice: true, fresh: true }) }, 'New practice files')),
+      part('safe'), part('yours')),
     el('aside', {},
       el('h2', {}, 'Where I looked'), el('div', {}, scan.folders.length ? scan.folders.join(', ') : 'Temporary files and app data only'),
       el('div', {}, `${many(scan.filesChecked, 'file')} checked`),
@@ -211,6 +234,16 @@ function startScreen() {
       el('h2', {}, 'What I left alone'),
       scan.skipped.length ? scan.skipped.map(s => el('div', {}, el('strong', {}, `${s.reason}`), el('div', {}, s.count > 1 ? `${s.example} and ${s.count - 1} more` : s.example)))
         : el('div', {}, 'Nothing was skipped')));
+}
+
+// A shortcut for the safe group only. It still goes through the box, the ticks and the
+// Windows confirmation like everything else.
+async function boxSafe(ids) {
+  const review = await ask('decide', { ids, choice: 'delete' });
+  if (!review) return;
+  takeReview(review);
+  go('box');
+  toast('In the box, but nothing has moved yet. Look through them here.');
 }
 
 function chooseScreen(home) {
@@ -267,19 +300,21 @@ function sortScreen() {
         el('button', { className: 'big red', onclick: () => throwCard('delete') }, 'Delete'),
         el('button', { className: 'link', disabled: !review.canUndo, onclick: undo }, 'Undo'),
         el('button', { className: 'big blue', onclick: () => throwCard('keep') }, 'Keep')));
-    $('announce').textContent = `${pile.item.name}. ${pile.item.reason}. ${sizeText(pile.item.size)}`;
+    $('announce').textContent = `${GROUPS[groupOf(pile.item)].title}. ${pile.item.name}. ${pile.item.reason}. ${sizeText(pile.item.size)}`;
   } else {
     middle.append(el('div', { className: 'done' }, heading(state.items.size ? "That's the whole pile!" : 'All tidy'),
       el('p', { className: 'lead' }, review.queue.length ? 'Look through the box once more before anything moves.' : 'Nothing is waiting in the box.'),
       review.queue.length > 0 && el('button', { className: 'big dark', onclick: () => go('box') }, 'Check the box'),
       review.canUndo && el('button', { className: 'link', onclick: undo }, 'Undo last choice')));
   }
-  const left = state.piles.filter(p => state.open.has(p.ids[0])).length;
+  const left = state.piles.filter(p => state.open.has(p.ids[0]));
+  const safe = left.filter(p => p.item.safe).length;
+  const counts = [safe && `${safe} safe to clear`, left.length - safe && `${(left.length - safe).toLocaleString()} for you to decide`].filter(Boolean).join(', ');
   return el('div', { className: 'desk' },
     el('section', { className: 'side box', ariaLabel: 'Files to delete' }, box, el('button', { disabled: !review.queue.length, onclick: () => go('box') }, 'Check the box')),
     middle,
     el('section', { className: 'side album', ariaLabel: 'Files to keep' }, album, el('button', { disabled: !openPhotos().length, onclick: () => go('gallery') }, 'Pick many photos')),
-    el('div', { className: 'pile' }, pile ? `Drag it to the box or the album, or press the \u2190 and \u2192 keys. ${many(left, 'card')} left.` : ''));
+    el('div', { className: 'pile' }, pile ? `Drag it to the box or the album, or press the \u2190 and \u2192 keys. Left: ${counts}.` : ''));
 }
 
 function card(pile, box, album) {
@@ -287,19 +322,20 @@ function card(pile, box, album) {
   const facts = [
     el('h1', { tabIndex: -1, title: item.name }, item.name),
     el('div', { className: 'why' }, item.reason),
+    el('div', { className: 'what-if' }, WHAT_IF[item.type]),
     el('div', {}, `${item.group ? 'Made by programs' : item.kind} in ${item.folder}, ${sizeText(item.size)}`),
     !item.group && el('div', {}, `Last changed ${date(item.modified)}`),
-    item.type === 'leftover' && el('div', {}, `${many(item.files, 'file')} inside. If you know this app, keep it.`),
+    item.type === 'leftover' && el('div', {}, `${many(item.files, 'file')} inside`),
     item.stays && el('div', { className: 'stays' }, 'This copy stays: ', el('strong', {}, item.stays)),
     item.group ? el('div', { className: 'list' }, item.group.slice(0, PAGE).map(t => el('div', {}, `${t.name}, ${sizeText(t.size)}`)))
       : el('button', { className: 'link', onclick: () => ask('show', item.id) }, 'Show it in its folder')
   ];
   // Never let someone delete a photo while thinking they have seen it.
   const unseen = el('div', { className: 'careful', hidden: !(item.kind === 'Photo' && !item.preview) }, 'I cannot show this picture. Open it from its folder before you decide.');
-  facts.splice(2, 0, unseen, item.name.includes('\ufffd') && el('div', { className: 'careful' }, 'Careful: this name uses hidden characters, which can disguise what a file is.'));
+  facts.splice(3, 0, unseen, item.name.includes('\ufffd') && el('div', { className: 'careful' }, 'Careful: this name uses hidden characters, which can disguise what a file is.'));
   const no = el('div', { className: 'stamp no', ariaHidden: 'true' }, 'Delete');
   const yes = el('div', { className: 'stamp yes', ariaHidden: 'true' }, 'Keep');
-  const node = el('article', { className: 'card', id: 'card' }, el('div', { className: 'tape' }), picture(item, 'photo', true, () => { unseen.hidden = false; }), no, yes, el('div', { className: 'facts' }, facts.filter(Boolean)));
+  const node = el('article', { className: 'card', id: 'card' }, el('div', { className: 'tape' }), label(item), picture(item, 'photo', true, () => { unseen.hidden = false; }), no, yes, el('div', { className: 'facts' }, facts.filter(Boolean)));
 
   let startX = 0, dx = 0, dragging = false;
   const place = () => {
@@ -469,23 +505,29 @@ function boxScreen() {
     if (result.moved.length) { await openHeld(); if (!result.problems.length && !result.interrupted) toast(`${many(result.moved.length, 'file')} moved to the Holding Area`); }
     else { render(); if (!result.problems.length && !result.interrupted) toast('Nothing was moved'); }
   }
-  const rows = piles.slice(0, state.limit).map(({ ids, item }) => {
-    const row = el('div', { className: 'item' },
+  const shown = piles.slice(0, state.limit);
+  const row = ({ ids, item }) => {
+    const line = el('div', { className: 'item' },
       el('label', {},
-        el('input', { type: 'checkbox', checked: !state.unticked.has(ids[0]), onchange: e => { e.target.checked ? state.unticked.delete(ids[0]) : state.unticked.add(ids[0]); row.classList.toggle('unticked', !e.target.checked); update(); } }),
+        el('input', { type: 'checkbox', checked: !state.unticked.has(ids[0]), onchange: e => { e.target.checked ? state.unticked.delete(ids[0]) : state.unticked.add(ids[0]); line.classList.toggle('unticked', !e.target.checked); update(); } }),
         picture(item),
         el('span', {}, el('strong', {}, item.name), `${item.kind} in ${item.folder}`),
         el('span', {}, el('span', { className: 'why' }, item.reason), item.stays && el('div', { className: 'stays' }, `This copy stays: ${item.stays}`)),
         el('span', {}, el('strong', {}, sizeText(item.size)), item.group ? 'All together' : `Changed ${shortDate(item.modified)}`, item.group ? null : el('div', {}, `Added ${shortDate(item.created)}`))),
       item.group && el('details', {}, el('summary', {}, 'See every file'), el('div', {}, item.group.slice(0, 2000).map(t => el('div', {}, `${t.name}, ${sizeText(t.size)}, ${date(t.modified)}`)))));
-    row.classList.toggle('unticked', state.unticked.has(ids[0]));
-    return row;
-  });
+    line.classList.toggle('unticked', state.unticked.has(ids[0]));
+    return line;
+  };
+  const receipt = key => {
+    const mine = shown.filter(p => groupOf(p.item) === key);
+    return mine.length > 0 && el('section', { className: 'part' }, el('div', { className: 'row' }, el('h2', { className: `label big ${key}` }, GROUPS[key].title), el('span', { className: 'grow' }, key === 'safe' ? GROUPS.safe.text : 'You chose to delete these. Untick anything you still want.')),
+      el('div', { className: 'receipt' }, mine.map(row)));
+  };
   update();
   return el('div', { className: 'narrow' },
     el('div', {}, heading(piles.length ? 'One last look in the box' : 'The box is empty'),
       el('p', { className: 'lead' }, piles.length ? 'Only ticked files move. They go to the Holding Area, and you can get them back from there.' : 'Files you delete while sorting wait here first.')),
-    piles.length ? el('div', { className: 'receipt' }, rows) : el('div', {}, el('button', { className: 'big dark', onclick: () => go('sort') }, 'Back to sorting')),
+    piles.length ? [receipt('yours'), receipt('safe')] : el('div', {}, el('button', { className: 'big dark', onclick: () => go('sort') }, 'Back to sorting')),
     piles.length > state.limit && el('div', {}, el('button', { onclick: () => { state.limit += PAGE; render(); } }, `Show more, ${(piles.length - state.limit).toLocaleString()} left`)),
     piles.length > 0 && el('div', { className: 'row bar' }, text, el('button', { className: 'link', onclick: () => go('sort') }, 'Go back'), move));
 }

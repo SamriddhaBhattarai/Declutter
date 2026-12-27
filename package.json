@@ -1,6 +1,6 @@
 {
   "name": "declutter",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Review-first cleanup app. Nothing moves without the user seeing and approving it.",
   "main": "src/app/main.js",

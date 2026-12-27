@@ -21,7 +21,9 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
 const PREVIEWS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const ORDER = ['duplicate', 'installer', 'temp', 'leftover', 'screenshot', 'photo'];
+const ORDER = ['duplicate', 'temp', 'installer', 'leftover', 'screenshot', 'photo'];
+// Nothing is lost by clearing these. For every other type, only the user can know.
+const SAFE = new Set(['duplicate', 'temp']);
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.enableSandbox();
@@ -112,7 +114,7 @@ function placeOf(filePath) {
 }
 const hasPreview = filePath => PREVIEWS.has(path.extname(filePath).toLowerCase());
 const forPage = (id, item) => ({
-  id, type: item.type, kind: item.kind, name: safeForDisplay(path.basename(item.path)), folder: whereIs(item), reason: safeForDisplay(item.reason),
+  id, type: item.type, safe: SAFE.has(item.type), kind: item.kind, name: safeForDisplay(path.basename(item.path)), folder: whereIs(item), reason: safeForDisplay(item.reason),
   size: item.size, files: item.files || 1, created: item.created, modified: item.modified, day: item.day,
   stays: item.keepPath ? `${placeOf(item.keepPath)} \u203a ${safeForDisplay(path.basename(item.keepPath))}` : null,
   preview: item.kind === 'Photo' && hasPreview(item.path)
@@ -277,9 +279,13 @@ async function confirmMove(details) {
   // Temporary files get one line together, so they cannot push real files out of sight.
   const isTemp = d => expected.get(d.ref).type === 'temp';
   const files = ready.filter(d => !isTemp(d)), temp = ready.filter(isTemp);
-  const list = files.slice(0, 12).map(d => `${d.name}   (${sizeText(d.size)}, ${d.kind})`);
-  if (files.length > 12) list.push(`and ${files.length - 12} more, as listed in the box`);
-  if (temp.length) list.push(`${temp.length} temporary file${temp.length === 1 ? '' : 's'}   (${sizeText(temp.reduce((n, d) => n + d.size, 0))})`);
+  const lines = (some, limit) => [...some.slice(0, limit).map(d => `   ${d.name}   (${sizeText(d.size)}, ${d.kind})`),
+    ...(some.length > limit ? [`   and ${some.length - limit} more, as listed in the box`] : [])];
+  const copies = files.filter(d => SAFE.has(expected.get(d.ref).type)), decided = files.filter(d => !SAFE.has(expected.get(d.ref).type));
+  const list = [];
+  if (decided.length) list.push('You decided to delete:', ...lines(decided, 10));
+  if (copies.length || temp.length) list.push('Safe to clear:', ...lines(copies, 5));
+  if (temp.length) list.push(`   ${temp.length} temporary file${temp.length === 1 ? '' : 's'}   (${sizeText(temp.reduce((n, d) => n + d.size, 0))})`);
   const { response } = await dialog.showMessageBox(win, {
     type: 'question', title: 'Declutter', noLink: true, defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Move them'],
     message: `Move ${ready.length === 1 ? '1 item' : `${ready.length} items`} (${sizeText(total)}) to the Holding Area?`,
