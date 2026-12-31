@@ -1,0 +1,14 @@
+{
+  "name": "declutter-installer",
+  "private": true,
+  "description": "Tools that build and try the Windows installer. Not part of the app.",
+  "scripts": {
+    "build": "electron-builder --projectDir .. --config installer/builder.json --win --x64",
+    "try-app": "node try-app.js",
+    "try-installed": "node try-installed.js"
+  },
+  "devDependencies": {
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  }
+}

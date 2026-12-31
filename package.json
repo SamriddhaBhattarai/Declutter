@@ -1,6 +1,6 @@
 {
   "name": "declutter",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "description": "Free, private Windows cleanup app: find duplicate files, old screenshots, installers and large files, review them like photos, and undo anything.",
   "main": "src/app/main.js",
@@ -27,5 +27,6 @@
     "free-up-space",
     "electron",
     "privacy"
-  ]
+  ],
+  "author": "SamriddhaBhattarai"
 }

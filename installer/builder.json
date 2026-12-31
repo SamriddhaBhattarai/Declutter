@@ -1,0 +1,50 @@
+{
+  "appId": "com.samriddhabhattarai.declutter",
+  "productName": "Declutter",
+  "copyright": "Copyright 2026 SamriddhaBhattarai",
+  "directories": {
+    "output": "dist",
+    "buildResources": "installer"
+  },
+  "files": [
+    "src/**",
+    "ui/**",
+    "practice/**",
+    "package.json"
+  ],
+  "asar": true,
+  "npmRebuild": false,
+  "publish": null,
+  "electronLanguages": [
+    "en-US"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "installer/icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": false,
+    "artifactName": "Declutter-Setup-${version}.${ext}"
+  },
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true,
+    "enableCookieEncryption": true,
+    "grantFileProtocolExtraPrivileges": false
+  }
+}

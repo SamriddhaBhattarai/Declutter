@@ -17,7 +17,8 @@ const { makePractice, latestPractice } = require('./practice');
 
 const ORIGIN = 'app://declutter';
 const UI = path.join(__dirname, '..', '..', 'ui');
-const PRACTICE = path.join(__dirname, '..', '..', '.demo');
+// The installed app cannot write next to its own files, so practice files go in the user's folder.
+const PRACTICE = app.isPackaged ? path.join(app.getPath('home'), 'Declutter Practice Files') : path.join(__dirname, '..', '..', '.demo');
 const HOLDING_NAME = 'Declutter Holding Area';
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.woff2': 'font/woff2',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
