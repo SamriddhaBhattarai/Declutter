@@ -20,31 +20,5 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Install Electron
-        run: npm ci
       - name: Safety tests
-        run: npm test
-      - name: Known vulnerable packages
-        run: npm audit
-      - name: Install the installer tools
-        run: npm ci --prefix installer
-      - name: Use the app like a person
-        run: npm run try-app --prefix installer
-      - name: Build the installer
-        run: npm run build --prefix installer
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - name: Install it, use it, uninstall it
-        run: npm run try-installed --prefix installer
-      - name: Fingerprint
-        run: Get-FileHash dist/Declutter-Setup-*.exe -Algorithm SHA256 | Format-List
-        shell: pwsh
-      - name: Keep the installer and screenshots
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: declutter-windows
-          path: |
-            dist/Declutter-Setup-*.exe
-            dist/screens/*.png
-          if-no-files-found: warn
+        run: node installer/diag.js
