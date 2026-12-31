@@ -2,7 +2,15 @@
 
 Find duplicate files, old screenshots, forgotten installers and large videos, and free up disk space without losing anything important. Declutter shows files one at a time, like photos on a table, and you decide. Nothing moves until you have seen it and said yes.
 
-## Run it
+## Install it
+
+Declutter has a normal Windows installer, `Declutter-Setup-<version>.exe`. It needs no administrator rights and no other software.
+
+GitHub builds it on a clean Windows machine after every change, runs all the safety tests, then installs it, uses it and uninstalls it. To get it, open the **Actions** tab, choose the latest **Windows** run with a green tick, and download **declutter-windows**.
+
+The installer is not signed yet, so Windows may show a blue "Windows protected your PC" message. Uninstalling removes the app but never your files or your Holding Area.
+
+## Run it from the code
 
 You need [Node.js](https://nodejs.org) 20 or newer.
 
@@ -78,6 +86,7 @@ Electron is its only package, pinned to one version.
 | `src/app/` | Electron: window, processes, dialogs, settings |
 | `ui/` | The page: layout, style and behaviour |
 | `practice/` | Pictures for the practice files |
+| `installer/` | Builds the Windows installer and tries it. Not part of the app |
 | `test/` | Safety tests, including tripwires against dangerous code |
 
 ## Known limits
@@ -90,4 +99,4 @@ Electron is its only package, pinned to one version.
 - The small Keep or Delete window stays in the corner of the screen. It does not follow the opened window.
 - Look-alike photos are only similar, so nothing is picked for you.
 - App leftovers are a careful guess. The list of installed apps comes from Windows, and some portable apps are not in it.
-- The app is not code-signed and has no installer yet.
+- The installer is not signed yet, so Windows warns about it.
