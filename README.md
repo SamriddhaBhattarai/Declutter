@@ -1,6 +1,6 @@
-# Declutter
+# Declutter: a free, private file cleanup app for Windows
 
-A Windows app that helps you clear out files you no longer need. It finds things worth a look, shows them one at a time like photos on a table, and you decide. Nothing moves until you have seen it and said yes.
+Find duplicate files, old screenshots, forgotten installers and large videos, and free up disk space without losing anything important. Declutter shows files one at a time, like photos on a table, and you decide. Nothing moves until you have seen it and said yes.
 
 ## Run it
 
@@ -52,7 +52,13 @@ A file is never suggested just for being old. System folders, cloud-synced folde
 
 8. Files are opened only when you ask, and only types that show content. Programs, scripts and web pages are never opened, because opening them would run them.
 
-The app has no internet access, no account and no tracking. Electron is its only package, pinned to one version.
+## Your data stays yours
+
+- **Nothing leaves your PC.** There is no account, server, database or tracking, and the app has no internet access.
+- **Other people cannot see your files.** Each Windows account has its own settings and Holding Area. On a second drive, Declutter locks the Holding Area to your account. PC administrators can always get access, as with any Windows folder.
+- **There are no keys or passwords** in the code, and a test checks for them.
+
+Electron is its only package, pinned to one version.
 
 ## How it is built
 
@@ -83,6 +89,5 @@ The app has no internet access, no account and no tracking. Electron is its only
 - Photos are grouped by the date the file last changed, not the date the picture was taken.
 - The small Keep or Delete window stays in the corner of the screen. It does not follow the opened window.
 - Look-alike photos are only similar, so nothing is picked for you.
-- On a PC shared with others, the names of held files on a second drive may be visible to them.
 - App leftovers are a careful guess. The list of installed apps comes from Windows, and some portable apps are not in it.
 - The app is not code-signed and has no installer yet.

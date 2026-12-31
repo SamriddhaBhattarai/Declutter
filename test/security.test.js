@@ -21,7 +21,7 @@ const TEXT_AS_CODE = /\beval\s*\(|new Function|['"](node:)?vm['"]/;
 const PROGRAMS = /child_process|worker_threads/;
 
 never([...engine, ...scanner, ...app, ...ui], { 'permanent delete': DELETE, 'internet access': INTERNET, 'running text as code': TEXT_AS_CODE });
-never([...engine, ...scanner, ...app.filter(f => f.name !== 'src/app/installed-apps.js'), ...ui], { 'running programs': PROGRAMS });
+never([...engine, ...scanner, ...app.filter(f => !['src/app/installed-apps.js', 'src/app/private-folder.js'].includes(f.name)), ...ui], { 'running programs': PROGRAMS });
 // The scanner may only read, so for it even moving and writing are forbidden.
 never(scanner, {
   'moving or writing': /\b(rename|copyFile|cp|writeFile|appendFile|mkdir|open|createWriteStream|symlink|link|chmod|utimes)(Sync)?\s*\(|writeDurably/,
@@ -51,6 +51,18 @@ test('only one program can be run: the fixed Windows registry reader, without a 
   assert.equal(code.match(/execFile\(/g).length, 1);
   assert.match(code, /'System32', 'reg\.exe'/);
   assert.doesNotMatch(code, /shell:\s*true|\bexec\(|\bspawn\(/);
+});
+
+test('the permission tools are fixed Windows tools, run without a shell', () => {
+  const { code } = app.find(f => f.name === 'src/app/private-folder.js');
+  assert.equal(code.match(/execFile\(/g).length, 1);
+  assert.deepEqual([...code.matchAll(/tool\('([^']+)'\)/g)].map(m => m[1]), ['icacls.exe', 'whoami.exe']);
+  assert.doesNotMatch(code, /shell:\s*true|\bexec\(|\bspawn\(/);
+});
+
+test('no secret keys, tokens or passwords in any file', () => {
+  const secret = /-----BEGIN [A-Z ]*PRIVATE KEY|\b(AKIA[0-9A-Z]{16}|gh[pousr]_\w{30,}|github_pat_\w{30,}|sk-[\w-]{20,}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,})|(password|secret|token|api_?key)\s*[:=]\s*['"][^'"\s]{8,}['"]/i;
+  for (const { name, code } of [...engine, ...scanner, ...app, ...ui, ...sources('scripts')]) assert.doesNotMatch(code, secret, name);
 });
 
 test('files can leave Declutter in exactly one place, through the Recycle Bin', () => {

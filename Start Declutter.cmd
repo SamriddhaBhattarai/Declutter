@@ -7,8 +7,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist "node_modules\electron\package.json" (
-  echo Setting up Declutter for the first time. This can take a few minutes...
+call npm ls electron >nul 2>nul
+if errorlevel 1 (
+  echo Setting up Declutter. This can take a few minutes...
   call npm ci
   if errorlevel 1 (
     echo Setup did not finish. Check your internet connection and try again.

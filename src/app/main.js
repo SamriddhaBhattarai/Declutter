@@ -11,6 +11,7 @@ const { createPolicy, ReviewSession, explain } = require('../engine');
 const { safeForDisplay } = require('../engine/files');
 const { Link } = require('./link');
 const { howToOpen } = require('./opening');
+const { makePrivate } = require('./private-folder');
 const { Store } = require('./store');
 const { makePractice, latestPractice } = require('./practice');
 
@@ -76,11 +77,18 @@ async function realMode() {
     const root = path.parse(folder).root.toLowerCase();
     if (!drives.has(root)) drives.set(root, path.join(folder === home ? home : path.parse(folder).root, HOLDING_NAME));
   }
-  const holdings = [];
+  const holdings = [], shared = [];
   for (const place of drives.values()) {
-    try { await fsp.mkdir(place, { recursive: true }); holdings.push(place); } catch { /* read-only drive: its files will be refused */ }
+    try {
+      await fsp.mkdir(place, { recursive: true });
+      // Never change permissions through a link. The engine refuses links as well.
+      if ((await fsp.lstat(place)).isSymbolicLink()) continue;
+      const inProfile = path.dirname(place) === home; // already private in Windows
+      if (!inProfile && !(await makePrivate(place).catch(() => false))) shared.push(safeForDisplay(place));
+      holdings.push(place);
+    } catch { /* read-only drive: its files will be refused */ }
   }
-  return { practice: false, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
+  return { practice: false, shared, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
     logFile: path.join(app.getPath('userData'), 'moves.jsonl'), policyOptions: { userProtected: store.data.protect } };
 }
 
@@ -391,7 +399,7 @@ async function listHeld() {
   for (const h of result.held) if (h.reason?.startsWith('Temporary file')) h.kind = 'Temporary file';
   held = new Map(result.held.map(h => [h.id, h]));
   return {
-    practice: mode.practice, unreadable: result.problems.length,
+    practice: mode.practice, shared: mode.shared || [], unreadable: result.problems.length,
     held: result.held.map(h => ({ id: h.id, name: h.name, kind: h.kind, size: h.size, heldAt: h.heldAt,
       folder: safeForDisplay(path.basename(path.dirname(h.originalPath))), preview: h.kind === 'Photo' && hasPreview(h.originalPath) }))
   };

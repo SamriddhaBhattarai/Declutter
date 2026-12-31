@@ -1,12 +1,12 @@
 {
   "name": "declutter",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
-  "description": "Review-first cleanup app. Nothing moves without the user seeing and approving it.",
+  "description": "Free, private Windows cleanup app: find duplicate files, old screenshots, installers and large files, review them like photos, and undo anything.",
   "main": "src/app/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/policy.test.js test/review-session.test.js test/engine.test.js test/scanner.test.js test/extras.test.js test/opening.test.js test/security.test.js",
+    "test": "node --test test/policy.test.js test/review-session.test.js test/engine.test.js test/scanner.test.js test/extras.test.js test/opening.test.js test/private-folder.test.js test/security.test.js",
     "scan": "node scripts/scan.js",
     "demo": "node scripts/demo.js"
   },
@@ -14,6 +14,18 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "electron": "45.8.2"
-  }
+    "electron": "45.8.3"
+  },
+  "keywords": [
+    "windows",
+    "disk-cleanup",
+    "duplicate-finder",
+    "duplicate-photos",
+    "declutter",
+    "file-organizer",
+    "photo-cleaner",
+    "free-up-space",
+    "electron",
+    "privacy"
+  ]
 }
