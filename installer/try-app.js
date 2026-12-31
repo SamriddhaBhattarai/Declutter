@@ -91,7 +91,7 @@ async function main() {
   await shot('7-real-holding');
   if (windows && drive === 'D:\\') {
     check('Holding Area on the second drive is locked', !/Other people who use this PC/.test(held));
-    console.log(require('node:child_process').execFileSync('icacls.exe', ['D:\\Declutter Holding Area'], { encoding: 'utf8' }).trim());
+    console.log(require('node:child_process').execFileSync('icacls.exe', [`D:\\Declutter Holding Area (${os.userInfo().username})`], { encoding: 'utf8' }).trim());
   }
   if (windows) {
     await button('Pick all').click();

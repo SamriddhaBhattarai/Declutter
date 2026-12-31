@@ -8,7 +8,7 @@ const { makePrivate, looksPrivate } = require('../src/app/private-folder');
 
 const ME = 'S-1-5-21-1-2-3-1001';
 const OPEN = 'D:\\Hold BUILTIN\\Users:(I)(OI)(CI)(RX)\r\n        PC\\sam:(I)(F)\r\nSuccessfully processed 1 files';
-const LOCKED = 'D:\\Hold PC\\sam:(OI)(CI)(F)\r\n        NT AUTHORITY\\SYSTEM:(OI)(CI)(F)\r\n        BUILTIN\\Administrators:(OI)(CI)(F)\r\nSuccessfully processed 1 files';
+const LOCKED = 'D:\\Hold PC\\sam:(F)\r\n        PC\\sam:(OI)(CI)(F)\r\n        NT AUTHORITY\\SYSTEM:(OI)(CI)(F)\r\n        BUILTIN\\Administrators:(OI)(CI)(F)\r\nSuccessfully processed 1 files';
 
 function setup(t, { failAt, stayOpen = false } = {}) {
   const folder = path.join(__dirname, '..', '.test-files', randomUUID());
@@ -23,7 +23,7 @@ function setup(t, { failAt, stayOpen = false } = {}) {
     if (failAt && args[1] === failAt) return { ok: false, text: '' };
     if (args[1] === '/inheritance:r' && !stayOpen) locked = true;
     if (args[1] === '/reset') locked = false;
-    return { ok: true, text: locked ? LOCKED : OPEN };
+    return { ok: true, text: (locked ? LOCKED : OPEN).replace('D:\\Hold', folder) };
   };
   return { folder, calls, lock: () => makePrivate(folder, { run, platform: 'win32', env: { SystemRoot: 'C:\\Windows' } }) };
 }
@@ -50,10 +50,10 @@ test('if locking fails at any step, normal permissions come back', async t => {
   }
 });
 test('extra or inherited entries do not count as private', () => {
-  assert.equal(looksPrivate({ ok: true, text: LOCKED }), true);
-  assert.equal(looksPrivate({ ok: true, text: OPEN }), false);
-  assert.equal(looksPrivate({ ok: true, text: LOCKED + '\r\n   PC\\guest:(OI)(CI)(RX)' }), false);
-  assert.equal(looksPrivate({ ok: false, text: LOCKED }), false);
+  assert.equal(looksPrivate({ ok: true, text: LOCKED }, 'D:\\Hold'), true);
+  assert.equal(looksPrivate({ ok: true, text: OPEN }, 'D:\\Hold'), false);
+  assert.equal(looksPrivate({ ok: true, text: LOCKED + '\r\n   PC\\guest:(OI)(CI)(RX)' }, 'D:\\Hold'), false);
+  assert.equal(looksPrivate({ ok: false, text: LOCKED }, 'D:\\Hold'), false);
 });
 test('REAL WINDOWS CHECK: the folder is locked and still works for you', { skip: process.platform !== 'win32' && 'only on Windows' }, async t => {
   const folder = path.join(__dirname, '..', '.test-files', randomUUID());

@@ -18,15 +18,22 @@ const runTool = (tool, args) => new Promise(resolve => {
   execFile(tool, args, { windowsHide: true, timeout: 20000 }, (error, stdout) => resolve({ ok: !error, text: String(stdout) }));
 });
 
-// Private means: nothing inherited from the drive, and only our three entries.
-const looksPrivate = ({ ok, text }) => ok && !/\(I\)/.test(text) && (text.match(/:\([\w(),]+\)/g) || []).length === 3;
+// Private means: nothing inherited from the drive, and access for exactly three names.
+// Windows may list one name twice (it adds an entry for the folder's owner), so names
+// are counted, not lines. Real output looks like "D:\\Folder PC\\sam:(OI)(CI)(F)".
+function looksPrivate({ ok, text }, folder) {
+  if (!ok || /\(I\)/.test(text)) return false;
+  const lines = text.split(/\r?\n/).filter(line => line.includes(':('));
+  const names = new Set(lines.map(line => line.replace(folder, '').split(':(')[0].trim().toLowerCase()));
+  return names.size === 3;
+}
 
 // Returns true when the folder is private, false when it is not.
 async function makePrivate(folder, { run = runTool, env = process.env, platform = process.platform } = {}) {
   if (platform !== 'win32' || !env.SystemRoot) return false;
   const tool = name => path.win32.join(env.SystemRoot, 'System32', name);
   const icacls = (...args) => run(tool('icacls.exe'), [folder, ...args]);
-  if (looksPrivate(await icacls())) return true;
+  if (looksPrivate(await icacls(), folder)) return true;
 
   // Changing permissions on a folder that already holds files would also change those
   // files, and they should go back exactly as they were. So only an empty one is locked.
@@ -42,7 +49,7 @@ async function makePrivate(folder, { run = runTool, env = process.env, platform 
     await icacls('/inheritance:r');
     try {
       await fsp.writeFile(path.join(folder, NOTE), 'Declutter keeps files here that you chose to delete, so you can put them back.\r\nPlease use the Holding Area screen in Declutter instead of changing this folder.\r\n');
-      if (looksPrivate(await icacls())) return true;
+      if (looksPrivate(await icacls(), folder)) return true;
     } catch { /* we cannot write here any more: undo below */ }
   }
   await icacls('/reset');

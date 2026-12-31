@@ -682,7 +682,7 @@ function heldScreen() {
   return el('div', { className: 'narrow' },
     el('div', {}, heading(held.length ? `${many(held.length, 'item')} in the Holding Area` : 'The Holding Area is empty'),
       el('p', { className: 'lead' }, held.length ? `They still use ${sizeText(held.reduce((n, h) => n + h.size, 0))}. Give yourself about 30 days, then send what you don't miss to the Recycle Bin.` : 'Files you delete wait here, so you can change your mind.')),
-    state.held.shared.map(place => el('p', { className: 'careful' }, `Other people who use this PC may be able to see the names of files in ${place}. Empty it once, and I can lock it for you.`)),
+    state.held.shared.map(place => el('p', { className: 'careful' }, `Other people who use this PC may be able to see the names of files in ${place}. Put them back or recycle them, and new files will be private.`)),
     unreadable > 0 && el('p', {}, `${many(unreadable, 'item')} here cannot be read, but nothing was lost.`),
     el('div', { className: 'shelf' }, piles.slice(0, state.limit).map(({ ids, item: h }) => {
       const tick = el('input', { type: 'checkbox', checked: state.chosen.has(h.id), onchange: e => { ids.forEach(id => (e.target.checked ? state.chosen.add(id) : state.chosen.delete(id))); node.classList.toggle('on', e.target.checked); update(); } });

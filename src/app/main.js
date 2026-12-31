@@ -5,6 +5,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, screen, session: sessions, shell } = require('electron');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { createPolicy, ReviewSession, explain } = require('../engine');
@@ -73,10 +74,13 @@ async function realMode() {
   const appData = store.data.leftovers && process.platform === 'win32'
     ? [process.env.LOCALAPPDATA, process.env.APPDATA].filter(Boolean) : [];
   // A rename is instant and safe only within one drive, so each drive gets its own Holding Area.
+  // Each person gets their own on a second drive: a folder locked to one Windows account
+  // would not work for the others.
+  const person = os.userInfo().username.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
   const drives = new Map();
   for (const folder of [home, ...folders]) {
     const root = path.parse(folder).root.toLowerCase();
-    if (!drives.has(root)) drives.set(root, path.join(folder === home ? home : path.parse(folder).root, HOLDING_NAME));
+    if (!drives.has(root)) drives.set(root, folder === home ? path.join(home, HOLDING_NAME) : path.join(path.parse(folder).root, `${HOLDING_NAME} (${person})`));
   }
   const holdings = [], shared = [];
   for (const place of drives.values()) {
@@ -85,9 +89,18 @@ async function realMode() {
       // Never change permissions through a link. The engine refuses links as well.
       if ((await fsp.lstat(place)).isSymbolicLink()) continue;
       const inProfile = path.dirname(place) === home; // already private in Windows
+      await fsp.readdir(place); // stop here if this folder belongs to someone else
       if (!inProfile && !(await makePrivate(place).catch(() => false))) shared.push(safeForDisplay(place));
       holdings.push(place);
     } catch { /* read-only drive: its files will be refused */ }
+  }
+  // Earlier versions used one folder for everybody. Keep it readable while it holds files.
+  for (const root of drives.keys()) {
+    const old = path.join(root, HOLDING_NAME);
+    const info = await fsp.lstat(old).catch(() => null);
+    if (holdings.includes(old) || !info?.isDirectory()) continue;
+    const inside = await fsp.readdir(old, { withFileTypes: true }).catch(() => []);
+    if (inside.some(entry => entry.isDirectory())) { holdings.push(old); shared.push(safeForDisplay(old)); }
   }
   return { practice: false, shared, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
     logFile: path.join(app.getPath('userData'), 'moves.jsonl'), policyOptions: { userProtected: store.data.protect } };
