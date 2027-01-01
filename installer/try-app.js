@@ -134,8 +134,9 @@ async function main() {
   check('asks before going online', await page.getByText('Want to know about new versions?').isVisible());
   await shot('11-updates');
   await button('Yes, tell me').click();
-  await wait(9000);
-  check('GitHub answers the update question', /newest version|ready to download/.test(await page.locator('#toast').innerText()), await page.locator('#toast').innerText());
+  let said = '';
+  for (let i = 0; i < 24 && !/version|reach GitHub/.test(said); i++) { await wait(500); said = await page.locator('#toast').textContent(); }
+  check('GitHub answers the update question', /newest version|ready to download/.test(said), said);
   check('no errors in the page', errors.length === 0, errors[0] || '');
   await app.close();
   fs.rmSync(mine, { recursive: true, force: true });
