@@ -116,12 +116,10 @@ test('folders that could break, or that matter, stay where they are', async t =>
   assert.match(why(await s.engine.requestTidy([{ path: s.at('Desktop/Box'), isFolder: true, to: s.at('Desktop/Box/in') }])), /inside itself/);
 });
 test('a folder holding something the user protected stays', async t => {
-  const base = path.join(__dirname, '..', '.test-files');
   const s = await setup(t);
   s.file('Desktop/Box/private/a.txt');
   const engine = await createEngine({ ...s.config, policyOptions: { ...s.config.policyOptions, userProtected: [s.at('Desktop/Box/private')] } });
   assert.equal((await engine.requestTidy([{ path: s.at('Desktop/Box'), isFolder: true, to: s.at('Documents') }])).moved.length, 0);
-  assert.ok(base);
 });
 test('an important document may be moved by hand, but a password file may not', async t => {
   const s = await setup(t);

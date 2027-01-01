@@ -25,7 +25,6 @@ Choose **Practise first** to try everything with pretend files.
 |---|---|
 | `npm start` | Opens the app |
 | `npm test` | Runs every safety test on fake files |
-| `npm run scan -- "C:\path\to\folder"` | Prints a read-only report |
 
 ## What it suggests
 
@@ -75,7 +74,7 @@ You approve every move. Nothing is overwritten, and any tidy can be put back, ev
 - **Other people cannot see your files.** Each Windows account has its own settings and Holding Area. On a second drive, Declutter locks the Holding Area to your account. PC administrators can always get access, as with any Windows folder.
 - **There are no keys or passwords** in the code, and a test checks for them.
 
-Read the full [privacy policy](PRIVACY.md) and [how Declutter protects you](SECURITY.md).
+Read the full [privacy policy](docs/PRIVACY.md) and [how Declutter protects you](docs/SECURITY.md).
 
 Electron is its only package, pinned to one version.
 

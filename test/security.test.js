@@ -62,7 +62,7 @@ test('the permission tools are fixed Windows tools, run without a shell', () => 
 
 test('no secret keys, tokens or passwords in any file', () => {
   const secret = /-----BEGIN [A-Z ]*PRIVATE KEY|\b(AKIA[0-9A-Z]{16}|gh[pousr]_\w{30,}|github_pat_\w{30,}|sk-[\w-]{20,}|AIza[\w-]{30,}|xox[abprs]-[\w-]{10,})|(password|secret|token|api_?key)\s*[:=]\s*['"][^'"\s]{8,}['"]/i;
-  for (const { name, code } of [...engine, ...scanner, ...app, ...ui, ...sources('scripts')]) assert.doesNotMatch(code, secret, name);
+  for (const { name, code } of [...engine, ...scanner, ...app, ...ui]) assert.doesNotMatch(code, secret, name);
 });
 
 test('files can leave Declutter in exactly one place, through the Recycle Bin', () => {

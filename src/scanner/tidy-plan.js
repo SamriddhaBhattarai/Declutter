@@ -24,7 +24,6 @@ const RULES = [
   { key: 'text', title: 'Text notes', fits: types('.txt', '.md'), home: 'documents', sub: ['Notes'], why: 'Small text files are often notes, and they get lost easily on a full Desktop.' },
   { key: 'zip', title: 'Zip files and disc copies', fits: f => f.kind === 'Archive', home: 'downloads', sub: ['Zip files'], why: 'These are packed files that you usually unpack once. Together they are easy to check and clear.' }
 ];
-const HOMES = ['documents', 'pictures', 'videos', 'music', 'downloads'];
 const IGNORE = /^(desktop\.ini|thumbs\.db|\..*|~\$.*)$/i; // files Windows and Office keep for themselves
 
 async function planTidy({ sources, homes = {}, chosen = {}, policyOptions = {} }) {
@@ -65,4 +64,4 @@ async function planTidy({ sources, homes = {}, chosen = {}, policyOptions = {} }
   return { groups: [...groups.values()].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)), left: [...left.values()].sort((a, b) => b.count - a.count) };
 }
 
-module.exports = { planTidy, RULE_KEYS: RULES.map(r => r.key), HOMES };
+module.exports = { planTidy, RULE_KEYS: RULES.map(r => r.key) };

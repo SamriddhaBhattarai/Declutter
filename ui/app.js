@@ -269,7 +269,7 @@ function chooseScreen(home) {
       el('button', { className: 'link', onclick: () => go('privacy') }, 'Privacy'),
       home.keptCount > 0 && el('button', { className: 'link', onclick: async () => { state.home = await ask('forgetKept') || home; render(); toast('Files you kept before will be shown again'); } }, `Show the ${many(home.keptCount, 'file')} I kept before`)));
 }
-// ---------------- Privacy (the full text is in PRIVACY.md)
+// ---------------- Privacy (the full text is in docs/PRIVACY.md)
 
 function privacyScreen() {
   const part = (title, ...lines) => el('section', { className: 'left' }, el('h2', {}, title), lines.map(l => el('p', {}, l)));
