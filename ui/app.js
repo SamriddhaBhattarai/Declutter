@@ -180,7 +180,7 @@ function render() {
     if (here) button.setAttribute('aria-current', 'page');
     return button;
   }));
-  $('main').replaceChildren({ start: startScreen, sort: sortScreen, gallery: galleryScreen, box: boxScreen, held: heldScreen, apps: appsScreen, organise: organiseScreen }[state.screen]());
+  $('main').replaceChildren({ start: startScreen, sort: sortScreen, gallery: galleryScreen, box: boxScreen, held: heldScreen, apps: appsScreen, organise: organiseScreen, privacy: privacyScreen }[state.screen]());
 }
 const heading = text => el('h1', { tabIndex: -1 }, text);
 
@@ -266,7 +266,28 @@ function chooseScreen(home) {
       el('h2', {}, 'New here?'), el('div', {}, 'Try it with pretend files first. Nothing of yours is touched.'),
       el('button', { onclick: () => { state.choosing = false; startScan({ practice: true }); } }, 'Practise first'),
       el('h2', {}, 'How it works'), el('div', {}, 'Files you delete go to a Holding Area on your own computer. You can put them back whenever you like.'),
+      el('button', { className: 'link', onclick: () => go('privacy') }, 'Privacy'),
       home.keptCount > 0 && el('button', { className: 'link', onclick: async () => { state.home = await ask('forgetKept') || home; render(); toast('Files you kept before will be shown again'); } }, `Show the ${many(home.keptCount, 'file')} I kept before`)));
+}
+// ---------------- Privacy (the full text is in PRIVACY.md)
+
+function privacyScreen() {
+  const part = (title, ...lines) => el('section', { className: 'left' }, el('h2', {}, title), lines.map(l => el('p', {}, l)));
+  return el('div', { className: 'narrow' },
+    el('div', {}, heading('Your privacy'), el('p', { className: 'lead' }, 'Everything stays on this PC. Declutter has no account, no server, no tracking and no internet access.')),
+    el('div', { className: 'receipt policy' },
+      part('What it reads', 'The names, sizes and dates of files in the folders you choose. It compares the content of files to find exact copies, shows previews of photos, and reads small parts of some files to tell you what they are.'),
+      part('What it remembers, only on this PC', 'The folders you chose or protected, the files you chose to keep, file fingerprints that make the next scan faster, and where it moved files, so it can put them back.'),
+      part('What it shares', 'Nothing. I never see your files, their names, or how you use the app.'),
+      part('Other people on this PC', 'Each Windows account has its own settings and Holding Area. Administrators of the PC can open any folder, as with all Windows files.')),
+    el('div', { className: 'row' }, el('button', { onclick: async () => {
+      const result = await ask('forgetEverything');
+      if (!result?.done) return;
+      Object.assign(state, { scan: null, review: null, held: null, items: new Map(), piles: [] });
+      $('practice').hidden = true;
+      await openHome(); go('start');
+      toast('Forgotten. Your files and the Holding Area were not touched');
+    } }, 'Forget everything Declutter remembers'), el('button', { className: 'link', onclick: () => go('start') }, 'Back')));
 }
 async function openHome() { state.home = await ask('home'); render(); }
 

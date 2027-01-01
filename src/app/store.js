@@ -12,7 +12,7 @@ class Store {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
       // Accept only known settings of the expected type, in case the file was damaged.
       for (const key of Object.keys(defaults)) {
-        const same = Array.isArray(defaults[key]) ? Array.isArray(saved[key])
+        const same = Array.isArray(defaults[key]) ? Array.isArray(saved[key]) && saved[key].every(v => typeof v === 'string')
           : saved[key] !== null && !Array.isArray(saved[key]) && typeof saved[key] === typeof defaults[key];
         if (same) this.data[key] = saved[key];
       }

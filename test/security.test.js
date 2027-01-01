@@ -16,7 +16,7 @@ const never = (files, rules) => {
 const engine = sources('src/engine'), scanner = sources('src/scanner'), app = sources('src/app'), ui = sources('ui');
 
 const DELETE = /\b(unlink|rm|rmdir|truncate|ftruncate)(Sync)?\s*\(/;
-const INTERNET = /['"](node:)?(http|https|http2|net|tls|dgram|dns)['"]|https?:\/\/(?!www\.w3\.org\/2000\/svg')/;
+const INTERNET = /['"](node:)?(http|https|http2|net|tls|dgram|dns)['"]|https?:\/\/(?!www\.w3\.org\/2000\/svg'|127\.0\.0\.1:9')/;
 const TEXT_AS_CODE = /\beval\s*\(|new Function|['"](node:)?vm['"]/;
 const PROGRAMS = /child_process|worker_threads/;
 
@@ -82,4 +82,41 @@ test('Electron is the only package, pinned to one exact version', () => {
   assert.equal(pkg.dependencies, undefined);
   assert.deepEqual(Object.keys(pkg.devDependencies), ['electron']);
   assert.match(pkg.devDependencies.electron, /^\d+\.\d+\.\d+$/);
+});
+
+test('the browser engine has no way to reach a network', () => {
+  const main = app.find(f => f.name === 'src/app/main.js').code;
+  assert.match(main, /host-resolver-rules', 'MAP \* ~NOTFOUND'/);
+  assert.match(main, /setWebRTCIPHandlingPolicy\('disable_non_proxied_udp'\)/); // proven: without it a hostile page could send data out
+  assert.match(main, /proxyRules: 'http:\/\/127\.0\.0\.1:9'/);
+  assert.match(main, /onBeforeRequest\(/);
+  assert.match(main, /require-trusted-types-for 'script'; trusted-types 'none'/);
+});
+
+test('damaged or planted settings are ignored', t => {
+  const { Store } = require('../src/app/store');
+  const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'declutter-store-')), 'settings.json');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  const defaults = { known: [], temp: false, kept: {} };
+  for (const bad of ['{"known":[5,null],"temp":"yes","kept":[]}', '{"known":"C:\\\\"}', '[]', 'null', '{', '']) {
+    fs.writeFileSync(file, bad);
+    assert.deepEqual(new Store(file, defaults).data, defaults, bad);
+  }
+  fs.writeFileSync(file, '{"known":["D:/x"],"extra":1}');
+  assert.deepEqual(new Store(file, defaults).data, { ...defaults, known: ['D:/x'] });
+});
+
+test('the installer keeps every lock switched on', () => {
+  const { electronFuses: f, asar, publish } = require('../installer/builder.json');
+  assert.deepEqual([f.runAsNode, f.enableNodeOptionsEnvironmentVariable, f.enableNodeCliInspectArguments, f.grantFileProtocolExtraPrivileges], [false, false, false, false]);
+  assert.ok(f.enableEmbeddedAsarIntegrityValidation && f.onlyLoadAppFromAsar && asar && publish === null);
+});
+
+test('every outside step in the build is pinned to an exact version', () => {
+  const folder = path.join(root, '.github', 'workflows');
+  for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) {
+    const text = fs.readFileSync(path.join(folder, name), 'utf8');
+    for (const [, step] of text.matchAll(/uses:\s*(\S+)/g)) assert.match(step, /@[0-9a-f]{40}$/, `${name}: ${step}`);
+    assert.doesNotMatch(text, /pull_request_target/);
+  }
 });

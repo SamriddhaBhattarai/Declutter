@@ -27,13 +27,16 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 const PRACTICE_APPS = [['Old Puzzle Game', 'Example Studio', '1.2', 2.4e9, '2023-02-11'], ['Photo Editor', 'Example Soft', '9.0', 8.1e8, '2024-06-02'],
   ['Music Player', 'Example Audio', '4.4', 1.2e8, '2025-09-20']].map(([name, publisher, version, size, installed]) => ({ name, publisher, version, size, installed }));
 const PREVIEWS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'; webrtc 'block'";
 const ORDER = ['duplicate', 'temp', 'installer', 'large', 'leftover', 'screenshot', 'photo'];
 // Nothing is lost by clearing these. For every other type, only the user can know.
 const SAFE = new Set(['duplicate', 'temp']);
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.enableSandbox();
+// Declutter needs no internet, so the browser engine gets none: no name lookups here, and no
+// video-call channel below, which ignores the other blocks. A taken-over page has no way out.
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
@@ -55,6 +58,17 @@ const mover = new Link('move', { onProgress: send, onQuestion: details => (Array
 // ---------------------------------------------------------------- places
 
 const real = p => fsp.realpath(p).catch(() => null);
+// Settings are a file on disk that other programs can damage or edit. Folders from it get
+// the same checks as a folder picked by hand, and bad ones are skipped.
+async function usable(list) {
+  const policy = createPolicy();
+  const good = [];
+  for (const folder of list) {
+    const r = await real(folder);
+    if (r && !good.includes(r) && !policy.whyBlocked(r) && !policy.whyBlocked(path.join(r, 'x'))) good.push(r);
+  }
+  return good;
+}
 
 const EVERYDAY = { desktop: 'Desktop', downloads: 'Downloads', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', music: 'Music' };
 
@@ -74,8 +88,7 @@ async function practiceMode(root) {
 
 async function realMode() {
   const home = app.getPath('home');
-  const folders = [];
-  for (const folder of store.data.folders) { const r = await real(folder); if (r) folders.push(r); }
+  const folders = await usable(store.data.folders);
   const localTemp = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Temp');
   const temp = store.data.temp && process.platform === 'win32' && localTemp ? await real(localTemp) : null;
   const appData = store.data.leftovers && process.platform === 'win32'
@@ -84,7 +97,7 @@ async function realMode() {
   // Each person gets their own on a second drive: a folder locked to one Windows account
   // would not work for the others.
   const everydayList = Object.entries(EVERYDAY).map(([key, name]) => { try { const p = app.getPath(key); return { key, name, folder: p === home ? null : p }; } catch { return { key, name, folder: null }; } });
-  const tidy = await everyday([...everydayList, ...store.data.known.map(p => ({ key: p, name: path.basename(p), folder: p }))], { userProtected: store.data.protect });
+  const tidy = await everyday([...everydayList, ...(await usable(store.data.known)).map(p => ({ key: p, name: path.basename(p), folder: p }))], { userProtected: store.data.protect });
   const person = os.userInfo().username.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
   const drives = new Map();
   for (const folder of [home, ...folders, ...tidy.roots.map(r => r.path)]) {
@@ -119,7 +132,7 @@ async function openMode(next) {
   mode = next;
   const roots = [...mode.folders];
   // Folders used before stay valid for restoring, even if they are not ticked now.
-  if (!mode.practice) for (const old of store.data.known) { const r = await real(old); if (r && !roots.includes(r)) roots.push(r); }
+  if (!mode.practice) for (const r of await usable(store.data.known)) if (!roots.includes(r)) roots.push(r);
   if (mode.temp) roots.push(mode.temp);
   if (roots.length === 0) roots.push(...mode.holdings);
   await mover.call('open', {
@@ -181,11 +194,20 @@ const keptKey = item => `${item.path}|${item.size}|${item.modified}`;
 // ---------------------------------------------------------------- requests from the page
 
 // Every request must come from our own page. Results are { ok } or { error } in plain words.
+// Even our own page may not open or create things endlessly, in case it was taken over.
+const LIMITED = new Set(['open', 'show', 'make-folder', 'uninstall-page']);
+const recentCalls = [];
+function slowDown() {
+  const now = Date.now();
+  while (recentCalls.length && now - recentCalls[0] > 10000) recentCalls.shift();
+  if (recentCalls.length >= 15) throw new Error('That was a lot at once. Please wait a few seconds');
+  recentCalls.push(now);
+}
 function handle(name, work) {
   ipcMain.handle(name, async (event, input) => {
     if (event.senderFrame !== win?.webContents.mainFrame || !event.senderFrame.url.startsWith(`${ORIGIN}/`)) return { error: 'Not allowed' };
     // Our own errors are written for people. System errors can contain private paths, so they are reworded.
-    try { return { ok: await work(input) }; } catch (error) { return { error: error.code ? explain('', error).why : error.message }; }
+    try { if (LIMITED.has(name)) slowDown(); return { ok: await work(input) }; } catch (error) { return { error: error.code ? explain('', error).why : error.message }; }
   });
 }
 async function alone(what, work) {
@@ -253,6 +275,24 @@ handle('set-extras', async input => {
   return home();
 });
 handle('forget-kept', async () => { store.data.kept = {}; store.saveSoon(); return home(); });
+
+// Privacy: wipes Declutter's own notes. The Holding Area keeps its files and can still restore them.
+handle('forget-everything', () => alone('forgetting', async () => {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', title: 'Declutter', noLink: true, defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Forget everything'],
+    message: 'Forget everything Declutter remembers?',
+    detail: 'This clears your chosen and protected folders, the files you chose to keep, and the record of earlier moves. You can no longer undo earlier tidies.\n\nYour files and the Holding Area are not touched.'
+  });
+  if (response !== 1) return { done: false };
+  const folder = app.getPath('userData');
+  for (const name of ['moves.jsonl', 'tidy.jsonl']) if (fs.existsSync(path.join(folder, name))) fs.writeFileSync(path.join(folder, name), '');
+  Object.assign(store.data, { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {} });
+  cache.data.prints = {};
+  store.save(); cache.save();
+  inspector?.close();
+  items = new Map(); review = new ReviewSession([]); mode = null;
+  return { done: true };
+}));
 
 handle('scan', input => alone('looking through your folders', async () => {
   const practice = input?.practice === true;
@@ -542,6 +582,7 @@ function createWindow() {
 }
 
 app.on('web-contents-created', (_event, contents) => {
+  contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', event => event.preventDefault());
   contents.on('will-attach-webview', event => event.preventDefault());
@@ -550,7 +591,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { store?.flush(); cache?.flush(); });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   const folder = app.getPath('userData');
   store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {} });
@@ -563,6 +604,8 @@ app.whenReady().then(() => {
   own.setSpellCheckerLanguages([]);
   // Declutter works offline. Anything that is not our own page is cancelled.
   own.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(app:\/\/declutter\/|blob:app:\/\/declutter\/|devtools:)/.test(details.url) }));
+  // Anything that still tried the network would be sent to a dead end on this PC.
+  await own.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:9', proxyBypassRules: '<-loopback>' });
   protocol.handle('app', serve);
   createWindow();
 });

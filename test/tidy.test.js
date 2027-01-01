@@ -137,6 +137,17 @@ test('a damaged or edited journal cannot move anything it should not', async t =
   assert.equal((await s.engine.undoTidy('b')).back.length, 0);
   assert.ok(fs.existsSync(outside));
 });
+test('REAL WINDOWS: the "came from the internet" warning stays on a file that is moved', { skip: process.platform !== 'win32' && 'Windows only' }, async t => {
+  const s = await setup(t);
+  const a = s.file('Downloads/tool.exe');
+  fs.writeFileSync(`${a}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n');
+  const r = await s.engine.requestTidy([{ path: a, to: s.at('Downloads/Installers') }]);
+  assert.match(read(`${s.at('Downloads/Installers/tool.exe')}:Zone.Identifier`), /ZoneId=3/);
+  await s.engine.undoTidy(r.batch);
+  const held = (await s.engine.requestMove([{ path: a, reason: 'Old installer' }])).held[0];
+  await s.engine.restore(held.id);
+  assert.match(read(`${a}:Zone.Identifier`), /ZoneId=3/);
+});
 test('a file replaced after the tidy is not touched by undo', async t => {
   const s = await setup(t);
   const r = await s.engine.requestTidy([{ path: s.file('Desktop/a.txt'), to: s.at('Documents') }]);

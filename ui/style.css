@@ -205,6 +205,8 @@ input.name { font: inherit; min-height: 46px; padding: 2px 14px 0; width: 230px;
 .carrying { background: var(--note); } .carrying small { display: block; font-weight: 400; }
 @media (max-width: 860px) { .place { grid-template-columns: 24px 62px minmax(0, 1fr) 110px; } .place > :last-child { grid-column: 3 / -1; } }
 
+.policy { padding-block: 16px; display: flex; flex-direction: column; gap: 14px; } .policy p { max-width: 75ch; user-select: text; }
+
 /* Holding Area */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 20px 18px; }
 .held { background: var(--paper); padding: 10px 10px 12px; border-radius: 3px; box-shadow: var(--print); display: flex; flex-direction: column; gap: 8px; cursor: pointer; }
