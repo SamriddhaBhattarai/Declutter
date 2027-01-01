@@ -341,10 +341,22 @@ async function createEngine(options) {
 // info.json sits on disk where other programs can edit it. Accept only the fields we
 // wrote, with the types we wrote.
 async function readRecord(file, id) {
-  if ((await fsp.lstat(file)).size > 64 * 1024) throw new Error('bad record');
-  const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
-  const text = ['id', 'originalPath', 'sha256', 'reason', 'heldAt'];
-  if (!raw || raw.id !== id || text.some(key => typeof raw[key] !== 'string') || !Number.isFinite(raw.size)) throw new Error('bad record');
+  if (!(await fsp.lstat(file)).isFile()) throw new Error('bad record');
+  // Check and read through one open handle, and never more than the limit, so the file
+  // cannot be swapped or grow in between.
+  const limit = 64 * 1024;
+  const handle = await fsp.open(file, 'r');
+  let text;
+  try {
+    const bytes = Buffer.alloc(limit + 1);
+    let length = 0, bytesRead;
+    do { ({ bytesRead } = await handle.read(bytes, length, bytes.length - length, length)); length += bytesRead; } while (bytesRead > 0 && length <= limit);
+    if (length > limit) throw new Error('bad record');
+    text = bytes.toString('utf8', 0, length);
+  } finally { await handle.close(); }
+  const raw = JSON.parse(text);
+  const needed = ['id', 'originalPath', 'sha256', 'reason', 'heldAt'];
+  if (!raw || raw.id !== id || needed.some(key => typeof raw[key] !== 'string') || !Number.isFinite(raw.size)) throw new Error('bad record');
   if (Number.isNaN(Date.parse(raw.heldAt)) || !path.isAbsolute(raw.originalPath)) throw new Error('bad record');
   return { id, originalPath: raw.originalPath, sha256: raw.sha256, reason: raw.reason, heldAt: raw.heldAt, size: raw.size, isFolder: raw.isFolder === true };
 }

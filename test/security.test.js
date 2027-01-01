@@ -74,7 +74,7 @@ test('the page keeps its strict content policy and has no inline scripts', () =>
   assert.match(main, /default-src 'none'; script-src 'self'; style-src 'self'/);
   assert.doesNotMatch(main, /unsafe-inline|unsafe-eval/);
   const page = fs.readFileSync(path.join(root, 'ui', 'index.html'), 'utf8');
-  assert.doesNotMatch(page, /<script>|\son\w+=|https?:/);
+  assert.doesNotMatch(page, /<script>|\son\w+=|https?:/i);
 });
 
 test('Electron is the only package, pinned to one exact version', () => {

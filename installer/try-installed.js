@@ -38,8 +38,9 @@ async function main() {
   await wait(2000);
 
   // With this switch an unlocked Electron app would run any script it is given.
-  const proof = path.join(os.tmpdir(), 'declutter-proof.txt');
-  const script = path.join(os.tmpdir(), 'declutter-proof.js');
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'declutter-'));
+  const proof = path.join(own, 'proof.txt');
+  const script = path.join(own, 'proof.js');
   fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(proof)}, 'ran')`);
   const abuse = spawn(exe, [script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
   await wait(6000);

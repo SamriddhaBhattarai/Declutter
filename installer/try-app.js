@@ -77,7 +77,7 @@ async function main() {
   await shot('6-real-found');
   const found = await text();
   check('real scan finds the copy', /Exact duplicates/.test(found));
-  if (windows) check('app leftovers could be checked', !/could not be read/.test(found), (found.match(/App leftovers\n[^\n]*/) || ['none suggested'])[0].replace('\n', ' '));
+  if (windows) check('app leftovers could be checked', !/could not be read/.test(found), (found.match(/App leftovers\n[^\n]*/) || ['none suggested'])[0].replaceAll('\n', ' '));
   await button('Start sorting').click();
   await wait(500);
   check('the copy comes first', /essay - Copy/.test(await page.locator('#card h1').innerText()));
