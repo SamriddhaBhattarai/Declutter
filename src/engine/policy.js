@@ -50,6 +50,7 @@ function createPolicy(options = {}) {
     protectedRoots = [],
     userProtected = [], // folders the user asked Declutter to leave alone
     openLocations = [], // system places the user agreed to include, such as their Temp folder
+    personalNames = false, // true only for moves the user picks by hand: nothing leaves their folders
     exists = fs.existsSync,
     projectSearchStop = null // tests and the demo use this; the real app leaves it null
   } = options;
@@ -113,7 +114,7 @@ function createPolicy(options = {}) {
     if (SENSITIVE_EXTENSIONS.has(path.extname(name).toLowerCase())) return 'Looks like a key, password or mail file';
     // Treat _ - and . as spaces so "my_passport-scan.jpg" is recognised.
     // Folder names count too, so "Tax\2019\scan1.pdf" is protected.
-    if (segments.some(s => SENSITIVE_NAME.test(s.replace(/[_\-.]+/g, ' ')))) return 'Name suggests an important personal document';
+    if (!personalNames && segments.some(s => SENSITIVE_NAME.test(s.replace(/[_\-.]+/g, ' ')))) return 'Name suggests an important personal document';
     if (insideProject(filePath)) return 'Part of a code project';
     return null;
   }
@@ -134,4 +135,4 @@ function createPolicy(options = {}) {
   return { whyBlocked, whyFolderBlocked, isInside };
 }
 
-module.exports = { createPolicy };
+module.exports = { createPolicy, PROJECT_MARKERS };

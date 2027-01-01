@@ -37,6 +37,15 @@ function makePractice(base) {
     write(`Pictures/IMG_${2101 + i}.jpg`, photo(`notes${i % 3 + 1}`, i, 250 + i * 9), `2026-05-14T09:${10 + i}`);
   }
   ['hills', 'lake', 'city'].forEach((p, i) => write(`Pictures/IMG_${2140 + i}.jpg`, photo(p, `v${i}`, 400), `2026-06-20T18:1${i}`));
+  // A messy Desktop, for trying Organise.
+  write('Desktop/recipe book.pdf', 'pretend recipes '.repeat(4000), '2026-08-12T10:00');
+  write('Desktop/shopping list.txt', 'rice, lentils, tea', '2026-09-01T10:00');
+  write('Desktop/holiday budget.xlsx', 'pretend numbers '.repeat(900), '2026-07-20T10:00');
+  write('Desktop/song idea.m4a', Buffer.alloc(600 * 1024, 3), '2026-06-11T10:00');
+  write('Desktop/Screenshot 2026-08-20.png', photo('shot', 9, 90), '2026-08-20T12:00');
+  write('Desktop/beach.jpg', photo('lake', 'desk', 300), '2025-12-28T12:00');
+  write('Desktop/Browser.lnk', 'pretend shortcut');
+  write('Desktop/New folder/old plan.docx', 'pretend plan '.repeat(500), '2026-03-02T10:00');
   write('Documents/letter from 2009.docx', 'old, but never suggested', '2009-01-01T10:00');
   write('Documents/passport scan.jpg', photo('city', 'p'), '2019-01-01T10:00');
   write('OneDrive/holiday.jpg', photo('lake', 'cloud'), '2020-01-01T10:00');

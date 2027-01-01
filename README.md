@@ -50,6 +50,13 @@ You can also find look-alike photos, see your installed apps by size, and protec
 
 A file is never suggested just for being old. System folders, cloud-synced folders, network drives, code projects, game asset packs, program folders, password files and names that suggest important documents are left alone.
 
+## Organise: put files in their place
+
+- **Quick tidy** looks at loose files on your Desktop and in Downloads and suggests a place for each kind, with a reason: PDFs in Documents, photos in Pictures by year, and so on. You can change any place or untick any file.
+- **Look around** shows what is in your everyday folders and how much space it uses. Tick files or folders, pick them up, open another folder and put them down.
+
+You approve every move. Nothing is overwritten, and any tidy can be put back, even after a restart. Folders you already arranged, shortcuts, programs, code projects and cloud folders are left alone. Files only move within one drive.
+
 ## Safety rules
 
 1. Nothing moves until you have seen its details, ticked it, and confirmed in a Windows dialog that the page cannot fake.

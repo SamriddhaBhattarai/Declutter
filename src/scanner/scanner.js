@@ -294,4 +294,4 @@ async function hashStart(filePath) {
   return hash.digest('hex');
 }
 
-module.exports = { scan };
+module.exports = { scan, isInstaller, isScreenshot };

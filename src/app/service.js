@@ -5,6 +5,8 @@
 const { scan } = require('../scanner/scanner');
 const { scanTemp, scanLeftovers } = require('../scanner/extras');
 const { explainAll } = require('../scanner/about');
+const { planTidy } = require('../scanner/tidy-plan');
+const { lookIn, measure } = require('../scanner/look');
 const { listInstalledApps, listAppDetails } = require('./installed-apps');
 const { createEngine, explain } = require('../engine');
 
@@ -28,8 +30,17 @@ const askUser = details => new Promise((resolve, reject) => {
   port.postMessage({ question, details });
 });
 
+const askTidy = details => askUser({ tidy: details });
+
 const jobs = role === 'scan' ? {
   apps: () => listAppDetails(),
+  plan: input => planTidy(input),
+  look: input => lookIn({ ...input, onProgress: progress }),
+  async measure(folders) {
+    const sizes = [];
+    for (const folder of folders) sizes.push(await measure(folder, files => progress({ stage: 'Adding up folders', files })));
+    return sizes;
+  },
   async scan({ main, temp, leftovers, appNames }) {
     const result = main.folders.length ? await scan({ ...main, onProgress: progress })
       : { suggestions: [], skipped: [], filesChecked: 0, remembered: main.remembered };
@@ -51,11 +62,15 @@ const jobs = role === 'scan' ? {
 } : {
   async open(options) {
     engine = null;
-    engine = await createEngine({ ...options, askUser, onProgress: progress });
+    engine = await createEngine({ ...options, askUser, askTidy, onProgress: progress });
   },
   requestMove: requests => engine.requestMove(requests),
   listHeld: () => (engine ? engine.listHeld() : { held: [], problems: [] }),
-  restore: id => engine.restore(id)
+  restore: id => engine.restore(id),
+  requestTidy: requests => engine.requestTidy(requests),
+  listTidies: () => engine.listTidies(),
+  undoTidy: batch => engine.undoTidy(batch),
+  makeFolder: ({ parent, name }) => engine.makeFolder(parent, name)
 };
 
 port.on('message', async ({ data }) => {

@@ -3,8 +3,8 @@
 //
 //   check -> show details to the user -> user approves -> check AGAIN -> move
 //
-// It can move a file into the Holding Area and move it back. There is no
-// permanent-delete function here, on purpose.
+// It can move a file into the Holding Area and back, and to a better folder and back
+// (tidy.js). There is no permanent-delete function here, on purpose.
 //
 // Holding Area layout, one folder per file:
 //   <holdingRoot>/<name> (<id>)/info.json      where it came from, and its fingerprint
@@ -15,6 +15,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createPolicy } = require('./policy');
+const { createTidy } = require('./tidy');
 const { describeFolder, kindOf, safeForDisplay, sha256, identify, sameFile, sameContent, writeDurably } = require('./files');
 
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -25,7 +26,7 @@ class Blocked extends Error {}
 
 async function createEngine(options) {
   const { allowedRoots, holdingRoots, logFile, askUser, policyOptions = {}, move = fsp.rename,
-    folderParents = [], onProgress = () => {} } = options;
+    folderParents = [], tidyRoots = [], askTidy = async () => [], onProgress = () => {} } = options;
   if (typeof askUser !== 'function') throw new Error('An askUser function is required: nothing moves without approval');
   if (!allowedRoots?.length || !holdingRoots?.length || !logFile) throw new Error('allowedRoots, holdingRoots and logFile are required');
 
@@ -221,14 +222,17 @@ async function createEngine(options) {
 
   // Moves without ever overwriting: first claim an unused name with an empty file
   // ('wx' fails if the name exists), then replace only that empty file.
-  async function putBack(content, target, itemFolder, isFolder) {
+  const putBack = (content, target, itemFolder, isFolder) => place(content, target, { isFolder, spare: itemFolder, word: 'restored' });
+  async function place(content, target, { isFolder, word, spare = null, before = async () => {} }) {
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    const { dir, name, ext } = path.parse(target);
+    const { dir, name, ext } = isFolder ? { dir: path.dirname(target), name: path.basename(target), ext: '' } : path.parse(target);
     for (let n = 0; n < 1000; n++) {
-      const candidate = n === 0 ? target : path.join(dir, `${name} (restored${n > 1 ? ' ' + n : ''})${ext}`);
+      const tag = word ? `${word}${n > 1 ? ' ' + n : ''}` : n + 1; // "a (restored).txt" or "a (2).txt"
+      const candidate = n === 0 ? target : path.join(dir, `${name} (${tag})${ext}`);
       if (isFolder) {
         // Windows refuses to rename a folder onto an existing one, so this cannot overwrite.
         if (await fsp.lstat(candidate).catch(() => null)) continue;
+        await before(candidate);
         await move(content, candidate);
         return candidate;
       }
@@ -242,11 +246,13 @@ async function createEngine(options) {
       }
       if (!sameFile(await identify(candidate), claimed)) continue;
       try {
+        await before(candidate);
         await move(content, candidate);
         return candidate;
       } catch (error) {
         // Tidy our empty placeholder away by moving it, never by deleting it.
-        await fsp.rename(candidate, path.join(itemFolder, `placeholder-${randomUUID()}`)).catch(() => {});
+        const away = spare || holdings.find(h => h.device === claimed.device)?.folder || path.dirname(logFile);
+        await fsp.rename(candidate, path.join(away, `placeholder-${randomUUID()}`)).catch(() => {});
         throw error;
       }
     }
@@ -309,7 +315,23 @@ async function createEngine(options) {
     return { id, restoredTo };
   }
 
+  const tidyPlaces = [];
+  for (const root of tidyRoots) {
+    const real = await fsp.realpath(root);
+    if (path.dirname(real) === real) throw new Error('Choose a folder, not a whole drive');
+    tidyPlaces.push(real);
+  }
+  const guarded = [...(policyOptions.userProtected || []), ...(policyOptions.protectedRoots || []), ...holdings.map(h => h.folder), path.dirname(logFile)];
+  const tidy = createTidy({
+    policy: createPolicy({ ...policyOptions, personalNames: true, protectedRoots: guarded.slice((policyOptions.userProtected || []).length) }),
+    roots: tidyPlaces, guarded, journal: path.join(path.dirname(logFile), 'tidy.jsonl'), place, askTidy, onProgress, Blocked, explain
+  });
+
   return Object.freeze({
+    requestTidy: requests => oneAtATime(() => tidy.requestTidy(requests)),
+    listTidies: () => oneAtATime(() => tidy.listTidies()),
+    undoTidy: batch => oneAtATime(() => tidy.undoTidy(batch)),
+    makeFolder: (parent, name) => oneAtATime(() => tidy.makeFolder(parent, name)),
     requestMove: requests => oneAtATime(() => requestMove(requests)),
     listHeld: () => oneAtATime(listHeld),
     restore: id => oneAtATime(() => restore(id))
@@ -330,7 +352,7 @@ async function readRecord(file, id) {
 function explain(filePath, error, ref = null) {
   const byCode = {
     ENOENT: 'The file no longer exists',
-    EXDEV: 'The Holding Area is on another drive',
+    EXDEV: 'That place is on another drive',
     EBUSY: 'Another program is using this file',
     EPERM: 'Windows refused, or another program is using this file',
     EACCES: 'No permission to move this file',

@@ -24,6 +24,14 @@ contextBridge.exposeInMainWorld('declutter', {
   held: ask('held'),
   restore: ask('restore'),
   recycle: ask('recycle'),
+  tidyPlan: ask('tidy-plan'),
+  tidyChoose: ask('tidy-choose'),
+  tidyUsual: ask('tidy-usual'),
+  tidyMove: ask('tidy-move'),
+  tidyUndo: ask('tidy-undo'),
+  look: ask('look'),
+  putHere: ask('put-here'),
+  makeFolder: ask('make-folder'),
   onInspected: callback => ipcRenderer.on('inspected', (_event, answer) => callback(answer)),
   onProgress: callback => ipcRenderer.on('progress', (_event, p) => callback(p))
 });

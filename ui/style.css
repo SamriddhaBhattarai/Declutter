@@ -176,6 +176,35 @@ summary { cursor: pointer; font-weight: 700; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .facts .links button:not(.link) { min-height: 40px; }
 
+/* Organise */
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.way { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 22px 12px; text-align: left; font-weight: 400; background: none; }
+.way strong { font: 700 21px/1.2 var(--title); }
+.way[aria-current] { background: var(--paper); box-shadow: 0 4px 0 var(--ink); }
+.recent { padding: 10px 14px 10px 22px; background: var(--note); box-shadow: 0 2px 0 var(--edge), 0 6px 12px rgba(90, 60, 0, .2); overflow-wrap: anywhere; }
+.recent details .row { padding-top: 8px; }
+.group .head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 0; }
+.group .head .grow { flex: 1 1 320px; }
+.group .head .pic { flex: none; width: 84px; height: 63px; }
+.goes { font-weight: 700; color: var(--keep); font-size: 17px; }
+.file { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 5px 0 5px 40px; border-top: 2px dashed #dccfae; }
+.file label { flex: 1 1 420px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; cursor: pointer; }
+.file label strong { flex: 1 1 200px; overflow-wrap: anywhere; }
+.small-links { display: flex; } .small-links .link { min-height: 36px; font-size: 15px; font-weight: 400; white-space: nowrap; }
+.group > .link { margin: 0 0 4px 32px; }
+.group input, .places input { accent-color: var(--keep); }
+.left { padding: 4px 8px; } .left h2 { margin-bottom: 4px; }
+.crumbs { gap: 4px 6px; } .crumbs .link { padding: 0 2px; } .crumbs form { gap: 8px; }
+input.name { font: inherit; min-height: 46px; padding: 2px 14px 0; width: 230px; background: var(--paper); color: inherit; border: 2.5px solid var(--ink); border-radius: 9px; user-select: text; }
+.place { display: grid; grid-template-columns: 24px 62px minmax(0, 1fr) 150px 190px; align-items: center; gap: 4px 16px; padding: 8px 0; border-bottom: 2px dashed #dccfae; }
+.place:last-child { border: 0; }
+.place .pic { width: 62px; height: 47px; }
+.place .grow { overflow-wrap: anywhere; }
+.place .name { padding: 0; min-height: 30px; font-size: 17px; text-align: left; }
+.weight { text-align: right; } .size { height: 9px; display: block; }
+.carrying { background: var(--note); } .carrying small { display: block; font-weight: 400; }
+@media (max-width: 860px) { .place { grid-template-columns: 24px 62px minmax(0, 1fr) 110px; } .place > :last-child { grid-column: 3 / -1; } }
+
 /* Holding Area */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 20px 18px; }
 .held { background: var(--paper); padding: 10px 10px 12px; border-radius: 3px; box-shadow: var(--print); display: flex; flex-direction: column; gap: 8px; cursor: pointer; }

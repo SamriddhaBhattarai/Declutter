@@ -173,14 +173,14 @@ function go(screen) {
 
 function render() {
   const queued = state.review?.queue.length || 0;
-  const tabs = [['start', 'Start'], ['sort', 'Sort'], ['box', `Box (${queued})`], ['held', state.held ? `Holding Area (${state.held.held.length})` : 'Holding Area'], ['apps', 'Apps']];
+  const tabs = [['start', 'Start'], ['sort', 'Sort'], ['box', `Box (${queued})`], ['held', state.held ? `Holding Area (${state.held.held.length})` : 'Holding Area'], ['organise', 'Organise'], ['apps', 'Apps']];
   $('tabs').replaceChildren(...tabs.map(([key, label]) => {
     const here = state.screen === key || (key === 'sort' && state.screen === 'gallery');
-    const button = el('button', { onclick: () => (key === 'held' ? openHeld() : key === 'apps' ? openApps() : go(key)), disabled: !state.scan && (key === 'sort' || key === 'box') }, label);
+    const button = el('button', { onclick: () => (key === 'held' ? openHeld() : key === 'apps' ? openApps() : key === 'organise' ? openOrganise() : go(key)), disabled: !state.scan && (key === 'sort' || key === 'box') }, label);
     if (here) button.setAttribute('aria-current', 'page');
     return button;
   }));
-  $('main').replaceChildren({ start: startScreen, sort: sortScreen, gallery: galleryScreen, box: boxScreen, held: heldScreen, apps: appsScreen }[state.screen]());
+  $('main').replaceChildren({ start: startScreen, sort: sortScreen, gallery: galleryScreen, box: boxScreen, held: heldScreen, apps: appsScreen, organise: organiseScreen }[state.screen]());
 }
 const heading = text => el('h1', { tabIndex: -1 }, text);
 
@@ -331,7 +331,7 @@ function undoButton({ last }) {
 const canOpen = item => item.open === 'view' || item.open === 'careful' || item.open === 'folder';
 async function openItem(item) {
   const result = await ask('open', item.id);
-  if (result?.opened) toast('Opened. Use the small window to keep or delete it when you have looked.');
+  if (result?.opened && result.asks) toast('Opened. Use the small window to keep or delete it when you have looked.');
 }
 function openLinks(item) {
   return el('div', { className: 'links' },

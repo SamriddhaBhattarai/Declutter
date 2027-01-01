@@ -104,6 +104,30 @@ async function main() {
     check('installed apps are listed', count > 3, `${count} apps`);
     await shot('8-apps');
   }
+  // Organise: a real loose file on the real Desktop, moved and put back.
+  if (windows) {
+    const desktop = await app.evaluate(({ app: a }) => a.getPath('desktop'));
+    const documents = await app.evaluate(({ app: a }) => a.getPath('documents'));
+    fs.mkdirSync(desktop, { recursive: true });
+    fs.writeFileSync(path.join(desktop, 'declutter try.pdf'), 'pretend');
+    await button('Organise').click();
+    await page.getByText('Put things in their place').waitFor({ timeout: 60000 });
+    await wait(800);
+    await shot('9-organise');
+    check('Organise finds the loose file', /declutter try\.pdf/.test(await text()));
+    await button('Move them').click();
+    await page.getByRole('button', { name: /Put back/ }).first().waitFor({ timeout: 60000 });
+    check('real file tidied', fs.existsSync(path.join(documents, 'PDFs', 'declutter try.pdf')) && !fs.existsSync(path.join(desktop, 'declutter try.pdf')));
+    await page.getByRole('button', { name: /Put back/ }).first().click();
+    await wait(2500);
+    check('real file put back', fs.existsSync(path.join(desktop, 'declutter try.pdf')));
+    await page.getByRole('button', { name: /Look around/ }).click();
+    await page.getByText('All places').waitFor({ timeout: 60000 });
+    await wait(800);
+    await shot('10-look');
+    check('Look around lists the real folders', /Documents/.test(await text()) && /Downloads/.test(await text()));
+    fs.rmSync(path.join(desktop, 'declutter try.pdf'), { force: true });
+  }
   check('no errors in the page', errors.length === 0, errors[0] || '');
   await app.close();
   fs.rmSync(mine, { recursive: true, force: true });

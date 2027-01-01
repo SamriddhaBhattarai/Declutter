@@ -15,6 +15,7 @@ const { howToOpen } = require('./opening');
 const { makePrivate } = require('./private-folder');
 const { Store } = require('./store');
 const { makePractice, latestPractice } = require('./practice');
+const { createOrganiser, everyday } = require('./organise');
 
 const ORIGIN = 'app://declutter';
 const UI = path.join(__dirname, '..', '..', 'ui');
@@ -49,17 +50,21 @@ let scanCount = 0;
 
 const send = p => { if (win && !win.isDestroyed()) win.webContents.send('progress', p); };
 const scanner = new Link('scan', { onProgress: send });
-const mover = new Link('move', { onProgress: send, onQuestion: confirmMove });
+const mover = new Link('move', { onProgress: send, onQuestion: details => (Array.isArray(details) ? confirmMove(details) : organiser.confirm(details.tidy)) });
 
 // ---------------------------------------------------------------- places
 
 const real = p => fsp.realpath(p).catch(() => null);
 
-function practiceMode(root) {
+const EVERYDAY = { desktop: 'Desktop', downloads: 'Downloads', documents: 'Documents', pictures: 'Pictures', videos: 'Videos', music: 'Music' };
+
+async function practiceMode(root) {
   const pc = path.join(root, 'PC');
   const local = path.join(pc, 'AppData', 'Local');
   const policyOptions = { projectSearchStop: root };
+  for (const name of Object.values(EVERYDAY)) fs.mkdirSync(path.join(pc, name), { recursive: true });
   return {
+    tidy: await everyday(Object.entries(EVERYDAY).map(([key, name]) => ({ key, name, folder: path.join(pc, name) })), policyOptions),
     practice: true, folders: ['Downloads', 'Pictures', 'Documents', 'OneDrive'].map(n => path.join(pc, n)), downloads: path.join(pc, 'Downloads'),
     temp: path.join(local, 'Temp'), appData: [local], installedNames: ['Blender', 'VLC media player', 'Git', 'Obsidian', 'Firefox'],
     holdings: [path.join(root, 'Holding Area')], logFile: path.join(root, 'log', 'moves.jsonl'), policyOptions,
@@ -78,9 +83,11 @@ async function realMode() {
   // A rename is instant and safe only within one drive, so each drive gets its own Holding Area.
   // Each person gets their own on a second drive: a folder locked to one Windows account
   // would not work for the others.
+  const everydayList = Object.entries(EVERYDAY).map(([key, name]) => { try { const p = app.getPath(key); return { key, name, folder: p === home ? null : p }; } catch { return { key, name, folder: null }; } });
+  const tidy = await everyday([...everydayList, ...store.data.known.map(p => ({ key: p, name: path.basename(p), folder: p }))], { userProtected: store.data.protect });
   const person = os.userInfo().username.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
   const drives = new Map();
-  for (const folder of [home, ...folders]) {
+  for (const folder of [home, ...folders, ...tidy.roots.map(r => r.path)]) {
     const root = path.parse(folder).root.toLowerCase();
     if (!drives.has(root)) drives.set(root, folder === home ? path.join(home, HOLDING_NAME) : path.join(path.parse(folder).root, `${HOLDING_NAME} (${person})`));
   }
@@ -104,7 +111,7 @@ async function realMode() {
     const inside = await fsp.readdir(old, { withFileTypes: true }).catch(() => []);
     if (inside.some(entry => entry.isDirectory())) { holdings.push(old); shared.push(safeForDisplay(old)); }
   }
-  return { practice: false, shared, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
+  return { tidy, knownCount: store.data.known.length, practice: false, shared, folders, downloads: app.getPath('downloads'), temp, appData, holdings,
     logFile: path.join(app.getPath('userData'), 'moves.jsonl'), policyOptions: { userProtected: store.data.protect } };
 }
 
@@ -116,7 +123,7 @@ async function openMode(next) {
   if (mode.temp) roots.push(mode.temp);
   if (roots.length === 0) roots.push(...mode.holdings);
   await mover.call('open', {
-    allowedRoots: roots, holdingRoots: mode.holdings, logFile: mode.logFile, folderParents: mode.appData,
+    allowedRoots: roots, tidyRoots: mode.tidy.roots.map(r => r.path), holdingRoots: mode.holdings, logFile: mode.logFile, folderParents: mode.appData,
     policyOptions: { ...mode.policyOptions, openLocations: mode.temp ? [mode.temp] : [] }
   });
 }
@@ -139,6 +146,25 @@ function placeOf(filePath) {
   const folder = path.dirname(filePath);
   const root = mode.folders.find(f => folder === f || folder.startsWith(f + path.sep));
   return safeForDisplay(root ? path.relative(path.dirname(root), folder).split(path.sep).join(' \u203a ') : folder);
+}
+// Organise can be opened before any scan, and can switch between practice and real files.
+async function useMode(practice, onSwitch) {
+  const next = practice ?? mode?.practice ?? false;
+  if (!mode || mode.practice !== next) {
+    await openMode(next ? await practiceMode(latestPractice(PRACTICE) || makePractice(PRACTICE)) : await realMode());
+    inspector?.close();
+    items = new Map(); held = new Map(); review = new ReviewSession([]);
+    onSwitch();
+  } else if (!next && mode.knownCount !== store.data.known.length) await openMode(await realMode()); // a folder was added
+  return mode;
+}
+// Files that Organise moved are no longer where the scan saw them, so they leave that list.
+function forgetMoved(paths) {
+  const touched = p => p && paths.some(m => p === m || p.startsWith(m + path.sep));
+  const ids = [...items].filter(([, i]) => touched(i.path) || touched(i.keepPath)).map(([id]) => id);
+  review.forget(ids);
+  ids.forEach(id => items.delete(id));
+  return { ids, review: snapshot() };
 }
 const hasPreview = filePath => PREVIEWS.has(path.extname(filePath).toLowerCase());
 const forPage = (id, item) => ({
@@ -190,6 +216,8 @@ async function home() {
   };
 }
 
+const organiser = createOrganiser({ handle, alone, engine, scanner, useMode, window: () => win, settings: () => store, sizeText, hasPreview, howToOpen, forget: forgetMoved });
+
 handle('home', home);
 handle('add-folder', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Choose a folder to look in', properties: ['openDirectory'] });
@@ -228,7 +256,7 @@ handle('forget-kept', async () => { store.data.kept = {}; store.saveSoon(); retu
 
 handle('scan', input => alone('looking through your folders', async () => {
   const practice = input?.practice === true;
-  if (practice) await openMode(practiceMode(input.fresh ? makePractice(PRACTICE) : latestPractice(PRACTICE) || makePractice(PRACTICE)));
+  if (practice) await openMode(await practiceMode(input.fresh ? makePractice(PRACTICE) : latestPractice(PRACTICE) || makePractice(PRACTICE)));
   else {
     if (store.data.folders.length === 0 && !store.data.temp && !store.data.leftovers) throw new Error('Choose at least one folder first');
     await openMode(await realMode());
@@ -281,7 +309,7 @@ handle('decide', input => {
 });
 handle('undo', () => { remember(review.undo()); return snapshot(); });
 handle('show', id => {
-  const item = items.get(id);
+  const item = items.get(id) || organiser.find(id);
   if (item) shell.showItemInFolder(item.path); // shows it in Explorer; never opens or runs it
 });
 
@@ -289,7 +317,7 @@ handle('show', id => {
 // decision. The page sends only an id; what may be opened is decided here, from the
 // real path on disk right now.
 handle('open', async id => {
-  const item = items.get(id);
+  const item = items.get(id) || organiser.find(id);
   if (!item) throw new Error('This file is no longer in the list');
   const how = item.type === 'temp' ? 'no' : howToOpen(item.path, { isFolder: item.isFolder });
   if (how === 'no') throw new Error('I do not open this type, because opening it could run a program');
@@ -306,8 +334,8 @@ handle('open', async id => {
   }
   const problem = await shell.openPath(item.path);
   if (problem) throw new Error('Windows could not open this file. There may be no app for it');
-  showInspector(id);
-  return { opened: true };
+  if (items.has(id)) showInspector(id);
+  return { opened: true, asks: items.has(id) };
 });
 
 function showInspector(id) {
@@ -471,6 +499,9 @@ async function serve(request) {
   if (kind === 'photo' && items.get(id) && hasPreview(items.get(id).path)) {
     file = items.get(id).path;
     type = TYPES[path.extname(file).toLowerCase()];
+  } else if (kind === 'place' && organiser.find(id) && !organiser.find(id).isFolder && hasPreview(organiser.find(id).path)) {
+    file = organiser.find(id).path;
+    type = TYPES[path.extname(file).toLowerCase()];
   } else if (kind === 'held' && held.get(id) && hasPreview(held.get(id).originalPath)) {
     file = path.join(held.get(id).folder, 'content.held');
     type = TYPES[path.extname(held.get(id).originalPath).toLowerCase()];
@@ -522,7 +553,7 @@ app.on('before-quit', () => { store?.flush(); cache?.flush(); });
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const folder = app.getPath('userData');
-  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {} });
+  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {} });
   cache = new Store(path.join(folder, 'fingerprints.json'), { prints: {} });
   const own = sessions.defaultSession;
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));

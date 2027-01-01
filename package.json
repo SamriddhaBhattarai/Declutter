@@ -1,12 +1,12 @@
 {
   "name": "declutter",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Free, private Windows cleanup app: find duplicate files, old screenshots, installers and large files, review them like photos, and undo anything.",
   "main": "src/app/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/policy.test.js test/review-session.test.js test/engine.test.js test/scanner.test.js test/extras.test.js test/opening.test.js test/about.test.js test/private-folder.test.js test/security.test.js",
+    "test": "node --test test/policy.test.js test/review-session.test.js test/engine.test.js test/scanner.test.js test/extras.test.js test/tidy.test.js test/tidy-plan.test.js test/opening.test.js test/about.test.js test/private-folder.test.js test/security.test.js",
     "scan": "node scripts/scan.js",
     "demo": "node scripts/demo.js"
   },
