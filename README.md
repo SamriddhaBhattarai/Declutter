@@ -6,7 +6,9 @@ Find duplicate files, old screenshots, forgotten installers and large videos, an
 
 Declutter has a normal Windows installer, `Declutter-Setup-<version>.exe`. It needs no administrator rights and no other software.
 
-GitHub builds it on a clean Windows machine after every change, runs all the safety tests, then installs it, uses it and uninstalls it. To get it, open the **Actions** tab, choose the latest **Windows** run with a green tick, and download **declutter-windows**.
+**[Download the latest version](https://github.com/SamriddhaBhattarai/Declutter/releases/latest)**: under Assets, choose the file that ends in `.exe`.
+
+GitHub builds it on a clean Windows machine after every change, runs all the safety tests, then installs it, uses it and uninstalls it.
 
 The installer is not signed yet, so Windows may show a blue "Windows protected your PC" message. Uninstalling removes the app but never your files or your Holding Area.
 

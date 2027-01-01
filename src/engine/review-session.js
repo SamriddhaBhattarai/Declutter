@@ -44,6 +44,11 @@ class ReviewSession {
   get queue() { return [...this.#ids].filter(id => this.#choices.get(id) === 'delete'); }
   get kept() { return [...this.#ids].filter(id => this.#choices.get(id) === 'keep'); }
   get canUndo() { return this.#history.length > 0; }
+  // What the next undo would take back, so the screen can name it.
+  get last() {
+    const step = this.#history.at(-1);
+    return step ? { id: step[0].id, count: step.length, choice: this.#choices.get(step[0].id) || null } : null;
+  }
   get undecided() { return [...this.#ids].filter(id => !this.#choices.has(id)); }
 
   #change(ids, choice) {

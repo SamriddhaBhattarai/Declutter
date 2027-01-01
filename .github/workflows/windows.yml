@@ -1,5 +1,6 @@
 # Tests Declutter on real Windows, then builds and tries the installer.
-# The finished installer is attached to the run. Nothing is published.
+# The finished installer is attached to the run. On main it is also put in a DRAFT release,
+# which only the owner can see until they press Publish.
 name: Windows
 on:
   push:
@@ -48,3 +49,29 @@ jobs:
             dist/Declutter-Setup-*.exe
             dist/screens/*.png
           if-no-files-found: warn
+  draft:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to prepare the draft
+      actions: read   # to fetch the installer built above
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the download page
+        run: |
+          set -euo pipefail
+          tag="v$(jq -r .version package.json)"
+          state="$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")"
+          if [ "$state" = "false" ]; then echo "$tag is already public, so it is left alone"; exit 0; fi
+          gh run download "$GITHUB_RUN_ID" --name declutter-windows --dir out
+          setup="$(find out -name 'Declutter-Setup-*.exe')"
+          { cat installer/release-notes.md; echo; echo '```'; sha256sum "$setup" | cut -d' ' -f1; echo '```'; } > notes.md
+          if [ -n "$state" ]; then gh release delete "$tag" --yes; fi
+          gh release create "$tag" "$setup" --draft --target "$GITHUB_SHA" --title "Declutter ${tag#v}" --notes-file notes.md

@@ -4,6 +4,7 @@
 
 const { scan } = require('../scanner/scanner');
 const { scanTemp, scanLeftovers } = require('../scanner/extras');
+const { explainAll } = require('../scanner/about');
 const { listInstalledApps, listAppDetails } = require('./installed-apps');
 const { createEngine, explain } = require('../engine');
 
@@ -29,7 +30,7 @@ const askUser = details => new Promise((resolve, reject) => {
 
 const jobs = role === 'scan' ? {
   apps: () => listAppDetails(),
-  async scan({ main, temp, leftovers }) {
+  async scan({ main, temp, leftovers, appNames }) {
     const result = main.folders.length ? await scan({ ...main, onProgress: progress })
       : { suggestions: [], skipped: [], filesChecked: 0, remembered: main.remembered };
     let leftoversUnavailable = false;
@@ -43,6 +44,8 @@ const jobs = role === 'scan' ? {
       result.suggestions.push(...found.suggestions);
       leftoversUnavailable = found.unavailable;
     }
+    progress({ stage: 'Finding out what these files are' });
+    await explainAll(result.suggestions, async () => appNames ?? (await listAppDetails())?.map(a => a.name) ?? null);
     return { ...result, leftoversUnavailable };
   }
 } : {

@@ -23,6 +23,8 @@ const PRACTICE = app.isPackaged ? path.join(app.getPath('home'), 'Declutter Prac
 const HOLDING_NAME = 'Declutter Holding Area';
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.woff2': 'font/woff2',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' };
+const PRACTICE_APPS = [['Old Puzzle Game', 'Example Studio', '1.2', 2.4e9, '2023-02-11'], ['Photo Editor', 'Example Soft', '9.0', 8.1e8, '2024-06-02'],
+  ['Music Player', 'Example Audio', '4.4', 1.2e8, '2025-09-20']].map(([name, publisher, version, size, installed]) => ({ name, publisher, version, size, installed }));
 const PREVIEWS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const ORDER = ['duplicate', 'temp', 'installer', 'large', 'leftover', 'screenshot', 'photo'];
@@ -141,12 +143,13 @@ function placeOf(filePath) {
 const hasPreview = filePath => PREVIEWS.has(path.extname(filePath).toLowerCase());
 const forPage = (id, item) => ({
   id, type: item.type, safe: SAFE.has(item.type), kind: item.kind, name: safeForDisplay(path.basename(item.path)), folder: whereIs(item), reason: safeForDisplay(item.reason),
+  about: { what: item.about.what, clues: item.about.clues.map(safeForDisplay), why: safeForDisplay(item.about.why), lose: safeForDisplay(item.about.lose) },
   size: item.size, files: item.files || 1, created: item.created, modified: item.modified, day: item.day,
   stays: item.keepPath ? `${placeOf(item.keepPath)} \u203a ${safeForDisplay(path.basename(item.keepPath))}` : null,
   open: item.type === 'temp' ? 'no' : howToOpen(item.path, { isFolder: item.isFolder }),
   preview: item.kind === 'Photo' && hasPreview(item.path)
 });
-const snapshot = () => ({ queue: review.queue, kept: review.kept.length, undecided: review.undecided, canUndo: review.canUndo });
+const snapshot = () => ({ last: review.last, queue: review.queue, kept: review.kept.length, undecided: review.undecided, canUndo: review.canUndo });
 const keptKey = item => `${item.path}|${item.size}|${item.modified}`;
 
 // ---------------------------------------------------------------- requests from the page
@@ -235,7 +238,7 @@ handle('scan', input => alone('looking through your folders', async () => {
     policyOptions: { ...mode.policyOptions, protectedRoots: mode.holdings }, remembered: practice ? {} : cache.data.prints
   };
   const result = await scanner.call('scan', {
-    main,
+    main, appNames: practice ? PRACTICE_APPS.map(a => a.name) : undefined,
     temp: mode.temp && { tempFolder: mode.temp, now: mode.now, policyOptions: mode.policyOptions },
     leftovers: mode.appData.length ? { parents: mode.appData, installedNames: mode.installedNames, now: mode.now && mode.now + 90 * 864e5, policyOptions: mode.policyOptions } : null
   });
@@ -336,8 +339,7 @@ ipcMain.handle('inspect-decide', (event, choice) => {
 
 handle('apps', async () => {
   if (mode?.practice) {
-    return { sample: true, apps: [['Old Puzzle Game', 'Example Studio', '1.2', 2.4e9, '2023-02-11'], ['Photo Editor', 'Example Soft', '9.0', 8.1e8, '2024-06-02'],
-      ['Music Player', 'Example Audio', '4.4', 1.2e8, '2025-09-20']].map(([name, publisher, version, size, installed]) => ({ name, publisher, version, size, installed })) };
+    return { sample: true, apps: PRACTICE_APPS };
   }
   const apps = await scanner.call('apps');
   return { sample: false, apps: apps && apps.map(a => ({ ...a, name: safeForDisplay(a.name), publisher: safeForDisplay(a.publisher), version: safeForDisplay(a.version) })) };

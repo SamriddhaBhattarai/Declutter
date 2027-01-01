@@ -191,15 +191,8 @@ const GROUPS = {
   yours: { title: 'Your decision', text: 'Only you know if you still need these. If unsure, keep them.' }
 };
 const groupOf = item => (item.safe ? 'safe' : 'yours');
-const WHAT_IF = {
-  duplicate: 'You lose nothing. An identical copy stays.',
-  temp: 'Programs made these for themselves and left them behind.',
-  installer: 'Apps you already installed keep working. Keep this if you could not download it again.',
-  large: 'Only you know if you still need this. It takes up a lot of space.',
-  leftover: 'Delete it only if you removed this app and do not want its settings back.',
-  screenshot: 'Only you know if you still need this.',
-  photo: 'Only you know if this photo matters to you.'
-};
+// Always the last words on a file: I explain, the user decides.
+const decision = item => el('div', { className: 'decision' }, item.safe ? "Safe to clear, but it's still your decision." : "It's your decision. If you are not sure, keep it.");
 const label = item => el('div', { className: `label ${groupOf(item)}` }, GROUPS[groupOf(item)].title);
 const TYPE_ART = { large: 'video', duplicate: 'archive', installer: 'setup', temp: 'temp', leftover: 'leftover', screenshot: 'shot', photo: 'photo' };
 
@@ -292,6 +285,9 @@ function sortScreen() {
   album.querySelector('.on-album strong').textContent = review.kept.toLocaleString();
   album.querySelector('.on-album span').textContent = review.kept === 1 ? 'file' : 'files';
 
+  box.title = 'Look in the box';
+  box.addEventListener('click', () => (state.review.queue.length ? go('box') : toast('The box is empty. Files you delete land here first.')));
+
   const middle = el('section', { className: 'middle' });
   if (state.offer) {
     middle.append(el('div', { className: 'offer', role: 'status' }, el('strong', {}, 'Lots to delete? Pick many at once.'),
@@ -303,14 +299,14 @@ function sortScreen() {
       el('div', { className: 'stack' }, state.open.size > 1 && [el('div', { className: 'sheet' }), el('div', { className: 'sheet' })], card(pile, box, album)),
       el('div', { className: 'verdict' },
         el('button', { className: 'big red', onclick: () => throwCard('delete') }, 'Delete'),
-        el('button', { className: 'link', disabled: !review.canUndo, onclick: undo }, 'Undo'),
+        undoButton(review),
         el('button', { className: 'big blue', onclick: () => throwCard('keep') }, 'Keep')));
-    $('announce').textContent = `${GROUPS[groupOf(pile.item)].title}. ${pile.item.name}. ${pile.item.reason}. ${sizeText(pile.item.size)}`;
+    $('announce').textContent = `${GROUPS[groupOf(pile.item)].title}. ${pile.item.name}. ${pile.item.about.what} ${pile.item.about.why} ${sizeText(pile.item.size)}`;
   } else {
     middle.append(el('div', { className: 'done' }, heading(state.items.size ? "That's the whole pile!" : 'All tidy'),
       el('p', { className: 'lead' }, review.queue.length ? 'Look through the box once more before anything moves.' : 'Nothing is waiting in the box.'),
       review.queue.length > 0 && el('button', { className: 'big dark', onclick: () => go('box') }, 'Check the box'),
-      review.canUndo && el('button', { className: 'link', onclick: undo }, 'Undo last choice')));
+      review.canUndo && undoButton(review)));
   }
   const left = state.piles.filter(p => state.open.has(p.ids[0]));
   const safe = left.filter(p => p.item.safe).length;
@@ -320,6 +316,15 @@ function sortScreen() {
     middle,
     el('section', { className: 'side album', ariaLabel: 'Files to keep' }, album, el('button', { disabled: !openPhotos().length, onclick: () => go('gallery') }, 'Pick many photos')),
     el('div', { className: 'pile' }, pile ? `Drag it to the box or the album, or press the \u2190 and \u2192 keys. Left: ${counts}.` : ''));
+}
+
+// Undo sits between Delete and Keep and names what it takes back, so it is hard to miss.
+// Its place is kept free before the first choice, so the buttons never jump.
+function undoButton({ last }) {
+  const name = last && (last.count > 1 ? many(last.count, 'file') : state.items.get(last.id)?.name || 'the last file');
+  const did = last && ({ delete: 'You deleted', keep: 'You kept' }[last.choice] || 'You took back');
+  return el('button', { className: `undo${last ? '' : ' empty'}`, disabled: !last, onclick: undo, title: last ? `${did} ${name}. Press Ctrl+Z to undo` : '', ariaLabel: 'Undo' },
+    el('b', {}, '\u21a9 Undo'), last && el('small', {}, `${did} ${name}`));
 }
 
 // Opening shows what is inside, in the app Windows normally uses for that file.
@@ -348,21 +353,21 @@ function card(pile, box, album) {
   const { item } = pile;
   const facts = [
     el('h1', { tabIndex: -1, title: item.name }, item.name),
-    el('div', { className: 'why' }, item.reason),
-    el('div', { className: 'what-if' }, WHAT_IF[item.type]),
-    el('div', {}, `${item.group ? 'Made by programs' : item.kind} in ${item.folder}, ${sizeText(item.size)}`),
-    !item.group && el('div', {}, `Last changed ${date(item.modified)}`),
+    el('div', { className: 'small' }, `${sizeText(item.size)} in ${item.folder}${item.group ? '' : `, last changed ${date(item.modified)}`}`),
+    el('dl', {}, [['What is it?', [item.about.what, ...item.about.clues].join(' ')], ['Why delete it?', item.about.why], ['If you do', item.about.lose]]
+      .filter(([q]) => !(item.type === 'photo' && q === 'What is it?')).flatMap(([q, a]) => [el('dt', {}, q), el('dd', {}, a)])),
     item.type === 'leftover' && el('div', {}, `${many(item.files, 'file')} inside`),
     item.stays && el('div', { className: 'stays' }, 'This copy stays: ', el('strong', {}, item.stays)),
     item.group ? el('div', { className: 'list' }, item.group.slice(0, PAGE).map(t => el('div', {}, `${t.name}, ${sizeText(t.size)}`)))
-      : openLinks(item)
+      : openLinks(item),
+    decision(item)
   ];
   // Never let someone delete a photo while thinking they have seen it.
   const unseen = el('div', { className: 'careful', hidden: !(item.kind === 'Photo' && !item.preview) }, 'I cannot show this picture. Press Open and check before you decide.');
-  facts.splice(3, 0, unseen, item.name.includes('\ufffd') && el('div', { className: 'careful' }, 'Careful: this name uses hidden characters, which can disguise what a file is.'));
+  facts.splice(2, 0, unseen, item.name.includes('\ufffd') && el('div', { className: 'careful' }, 'Careful: this name uses hidden characters, which can disguise what a file is.'));
   const no = el('div', { className: 'stamp no', ariaHidden: 'true' }, 'Delete');
   const yes = el('div', { className: 'stamp yes', ariaHidden: 'true' }, 'Keep');
-  const node = el('article', { className: 'card', id: 'card' }, el('div', { className: 'tape' }), label(item), picture(item, 'photo', true, () => { unseen.hidden = false; }), no, yes, el('div', { className: 'facts' }, facts.filter(Boolean)));
+  const node = el('article', { className: `card${item.preview || item.group ? '' : ' plain'}`, id: 'card' }, el('div', { className: 'tape' }), label(item), picture(item, 'photo', true, () => { unseen.hidden = false; }), no, yes, el('div', { className: 'facts' }, facts.filter(Boolean)));
 
   let startX = 0, dx = 0, dragging = false;
   const place = () => {
@@ -590,17 +595,19 @@ function boxScreen() {
       el('label', {},
         el('input', { type: 'checkbox', checked: !state.unticked.has(ids[0]), onchange: e => { e.target.checked ? state.unticked.delete(ids[0]) : state.unticked.add(ids[0]); line.classList.toggle('unticked', !e.target.checked); update(); } }),
         picture(item),
-        el('span', {}, el('strong', {}, item.name), `${item.kind} in ${item.folder}`),
-        el('span', {}, el('span', { className: 'why' }, item.reason), item.stays && el('div', { className: 'stays' }, `This copy stays: ${item.stays}`)),
+        el('span', {}, el('strong', {}, item.name), `In ${item.folder}. ${[item.about.what, ...item.about.clues].join(' ')}`),
+        el('span', {}, el('span', { className: 'why' }, item.about.why), el('div', {}, item.about.lose), item.stays && el('div', { className: 'stays' }, `This copy stays: ${item.stays}`)),
         el('span', {}, el('strong', {}, sizeText(item.size)), item.group ? 'All together' : `Changed ${shortDate(item.modified)}`, item.group ? null : el('div', {}, `Added ${shortDate(item.created)}`))),
-      canOpen(item) && el('button', { className: 'link', onclick: () => openItem(item) }, item.open === 'folder' ? 'Look inside' : 'Open and check'),
+      el('div', { className: 'links' },
+        el('button', { onclick: () => keepAfterAll(ids, item) }, 'Keep it'),
+        canOpen(item) && el('button', { className: 'link', onclick: () => openItem(item) }, item.open === 'folder' ? 'Look inside' : 'Open and check')),
       item.group && el('details', {}, el('summary', {}, 'See every file'), el('div', {}, item.group.slice(0, 2000).map(t => el('div', {}, `${t.name}, ${sizeText(t.size)}, ${date(t.modified)}`)))));
     line.classList.toggle('unticked', state.unticked.has(ids[0]));
     return line;
   };
   const receipt = key => {
     const mine = shown.filter(p => groupOf(p.item) === key);
-    return mine.length > 0 && el('section', { className: 'part' }, el('div', { className: 'row' }, el('h2', { className: `label big ${key}` }, GROUPS[key].title), el('span', { className: 'grow' }, key === 'safe' ? GROUPS.safe.text : 'You chose to delete these. Untick anything you still want.')),
+    return mine.length > 0 && el('section', { className: 'part' }, el('div', { className: 'row' }, el('h2', { className: `label big ${key}` }, GROUPS[key].title), el('span', { className: 'grow' }, key === 'safe' ? `${GROUPS.safe.text} It's still your decision.` : 'Only you know if you still need these. Press Keep it for anything you still want.')),
       el('div', { className: 'receipt' }, mine.map(row)));
   };
   update();
@@ -610,6 +617,17 @@ function boxScreen() {
     piles.length ? [receipt('yours'), receipt('safe')] : el('div', {}, el('button', { className: 'big dark', onclick: () => go('sort') }, 'Back to sorting')),
     piles.length > state.limit && el('div', {}, el('button', { onclick: () => { state.limit += PAGE; render(); } }, `Show more, ${(piles.length - state.limit).toLocaleString()} left`)),
     piles.length > 0 && el('div', { className: 'row bar' }, text, el('button', { className: 'link', onclick: () => go('sort') }, 'Go back'), move));
+}
+
+// Takes a file out of the box again, without having to undo everything after it.
+async function keepAfterAll(ids, item) {
+  const review = await ask('decide', { ids, choice: 'keep' });
+  if (!review) return;
+  takeReview(review);
+  const top = $('main').scrollTop;
+  render();
+  $('main').scrollTop = top;
+  toast(`${item.name} stays where it is`);
 }
 
 // ---------------- Apps
