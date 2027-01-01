@@ -48,6 +48,11 @@ async function main() {
   try { execFileSync('taskkill.exe', ['/pid', String(abuse.pid), '/t', '/f'], { stdio: 'ignore' }); } catch { /* already closed */ }
   await wait(2000);
 
+  const settings = path.join(process.env.APPDATA, 'declutter', 'settings.json');
+  const before = fs.existsSync(settings) && fs.readFileSync(settings, 'utf8');
+  execFileSync(setup, ['/S', `/D=${place}`], { timeout: 180000, windowsVerbatimArguments: true });
+  check('a new version installs over the old one and keeps the settings', await until(() => fs.existsSync(exe), 60) && (fs.existsSync(settings) && fs.readFileSync(settings, 'utf8')) === before);
+
   const practice = path.join(os.homedir(), 'Declutter Practice Files');
   execFileSync(path.join(place, 'Uninstall Declutter.exe'), ['/S'], { timeout: 180000 });
   check('uninstalls', await until(() => !fs.existsSync(exe), 60));

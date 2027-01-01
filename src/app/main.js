@@ -16,6 +16,7 @@ const { makePrivate } = require('./private-folder');
 const { Store } = require('./store');
 const { makePractice, latestPractice } = require('./practice');
 const { createOrganiser, everyday } = require('./organise');
+const { PAGE, newestVersion, isNewer } = require('./updates');
 
 const ORIGIN = 'app://declutter';
 const UI = path.join(__dirname, '..', '..', 'ui');
@@ -195,7 +196,7 @@ const keptKey = item => `${item.path}|${item.size}|${item.modified}`;
 
 // Every request must come from our own page. Results are { ok } or { error } in plain words.
 // Even our own page may not open or create things endlessly, in case it was taken over.
-const LIMITED = new Set(['open', 'show', 'make-folder', 'uninstall-page']);
+const LIMITED = new Set(['open', 'show', 'make-folder', 'uninstall-page', 'check-updates', 'get-update']);
 const recentCalls = [];
 function slowDown() {
   const now = Date.now();
@@ -276,6 +277,26 @@ handle('set-extras', async input => {
 });
 handle('forget-kept', async () => { store.data.kept = {}; store.saveSoon(); return home(); });
 
+// ---------------- updates: off until the user says yes, at most one question to GitHub a day
+async function lookForUpdate() {
+  if (store.data.updates !== 'yes') return;
+  store.data.lastLook = Date.now();
+  store.data.newest = await newestVersion();
+  store.saveSoon();
+}
+const updateState = () => ({ choice: store.data.updates, version: app.getVersion(), newest: store.data.updates === 'yes' && isNewer(store.data.newest, app.getVersion()) ? store.data.newest : null });
+handle('updates', async () => {
+  const since = Date.now() - store.data.lastLook;
+  if (since > 20 * 3600 * 1000 || since < 0) await lookForUpdate().catch(() => {}); // offline is fine: try again tomorrow
+  return updateState();
+});
+handle('set-updates', on => { store.data.updates = on === true ? 'yes' : 'no'; store.data.lastLook = 0; store.saveSoon(); return updateState(); });
+handle('check-updates', async () => {
+  await lookForUpdate().catch(() => { throw new Error('I could not reach GitHub. Are you online?'); });
+  return updateState();
+});
+handle('get-update', async () => { await shell.openExternal(PAGE); });
+
 // Privacy: wipes Declutter's own notes. The Holding Area keeps its files and can still restore them.
 handle('forget-everything', () => alone('forgetting', async () => {
   const { response } = await dialog.showMessageBox(win, {
@@ -286,7 +307,7 @@ handle('forget-everything', () => alone('forgetting', async () => {
   if (response !== 1) return { done: false };
   const folder = app.getPath('userData');
   for (const name of ['moves.jsonl', 'tidy.jsonl']) if (fs.existsSync(path.join(folder, name))) fs.writeFileSync(path.join(folder, name), '');
-  Object.assign(store.data, { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {} });
+  Object.assign(store.data, { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {}, updates: 'ask', newest: '', lastLook: 0 });
   cache.data.prints = {};
   store.save(); cache.save();
   inspector?.close();
@@ -594,7 +615,7 @@ app.on('before-quit', () => { store?.flush(); cache?.flush(); });
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   const folder = app.getPath('userData');
-  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {} });
+  store = new Store(path.join(folder, 'settings.json'), { folders: [], known: [], protect: [], temp: false, leftovers: false, kept: {}, homes: {}, updates: 'ask', newest: '', lastLook: 0 });
   cache = new Store(path.join(folder, 'fingerprints.json'), { prints: {} });
   const own = sessions.defaultSession;
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));

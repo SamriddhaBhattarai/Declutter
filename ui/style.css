@@ -176,6 +176,10 @@ summary { cursor: pointer; font-weight: 700; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .facts .links button:not(.link) { min-height: 40px; }
 
+.update { margin-left: auto; background: var(--keep); color: #fff; } .update:hover:not(:disabled) { background: #0f4c62; } .update + .practice { margin-left: 0; }
+.offer.updates { justify-content: flex-start; padding: 12px 20px; } .updates .grow { flex: 1 1 320px; }
+.switch { display: flex; align-items: center; gap: 12px; padding: 8px 0; cursor: pointer; } .switch input { accent-color: var(--keep); }
+
 /* Organise */
 .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .way { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 22px 12px; text-align: left; font-weight: 400; background: none; }

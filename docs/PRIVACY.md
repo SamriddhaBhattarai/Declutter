@@ -2,13 +2,19 @@
 
 Last updated: 1 January 2027. Applies to Declutter for Windows.
 
-**In short: Declutter collects nothing. Everything stays on your PC.**
+**In short: Declutter collects nothing. Your files and their names stay on your PC.**
 
 ## What Declutter never does
 
 - It has no account, sign-in, server, ads or tracking.
 - It does not send your files, their names, or how you use the app to anyone, including its maker.
-- It has no internet access. The app blocks its own network connections, and automatic tests check those blocks.
+- It does not go online unless you switch on update notes, described below. Its window is blocked from the internet, and automatic tests check that.
+
+## The one time it goes online
+
+Declutter asks once whether you want to know about new versions. The answer is no until you choose yes, and you can change it under **Start > Privacy**.
+
+If you choose yes, it asks GitHub for the newest version number, at most once a day by itself and when you press **Check now**. It sends only the word "Declutter". Like any website, GitHub also sees your internet address. Declutter never downloads or installs an update by itself: it opens the download page in your browser.
 
 ## What it reads
 
@@ -27,6 +33,7 @@ In `%APPDATA%\declutter`:
 - Folders you chose or protected, and places you picked in Organise
 - The names and locations of files you chose to keep
 - File fingerprints, which make the next scan faster. A fingerprint cannot be turned back into the file
+- Whether you want update notes, and the newest version number it saw
 - A record of the files it moved, with their names and locations, so they can be put back
 
 Files you delete wait in your **Holding Area** until you put them back or send them to the Recycle Bin.

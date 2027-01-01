@@ -249,6 +249,7 @@ function chooseScreen(home) {
     el('span', {}, el('strong', {}, title), el('small', {}, home.windows ? text : 'Only on Windows')));
   return el('div', { className: 'start' },
     el('section', {},
+      askUpdates(),
       el('div', {}, heading('Where should I look?'), el('p', { className: 'lead' }, 'I only look. Nothing moves until you have seen it and said yes.')),
       el('div', { className: 'choices' }, home.folders.map(f => el('label', { className: f.blocked ? 'off' : '' },
         el('input', { type: 'checkbox', checked: f.chosen && !f.blocked, disabled: Boolean(f.blocked), onchange: async () => { state.home = await ask('toggleFolder', f.id) || home; render(); } }),
@@ -269,23 +270,48 @@ function chooseScreen(home) {
       el('button', { className: 'link', onclick: () => go('privacy') }, 'Privacy'),
       home.keptCount > 0 && el('button', { className: 'link', onclick: async () => { state.home = await ask('forgetKept') || home; render(); toast('Files you kept before will be shown again'); } }, `Show the ${many(home.keptCount, 'file')} I kept before`)));
 }
+// ---------------- Updates
+
+function takeUpdates(u) {
+  if (!u) return;
+  state.updates = u;
+  $('update').hidden = !u.newest;
+  $('update').textContent = u.newest ? `Version ${u.newest} is here` : '';
+}
+$('update').addEventListener('click', async () => { if (await ask('getUpdate')) toast('Your browser opens the download page. Install the new version over this one'); });
+async function setUpdates(on) {
+  takeUpdates(await ask('setUpdates', on));
+  if (on) await checkUpdates();
+  render();
+}
+async function checkUpdates() {
+  const u = await ask('checkUpdates');
+  takeUpdates(u);
+  if (u) toast(u.newest ? `Version ${u.newest} is ready to download` : `You have the newest version, ${u.version}`);
+}
+const askUpdates = () => state.updates?.choice === 'ask' && el('div', { className: 'offer updates', role: 'status' }, el('span', { className: 'grow' }, el('strong', {}, 'Want to know about new versions? '), 'If yes, I ask GitHub once a day for the newest version number. Nothing about you or your files is sent.'),
+  el('button', { className: 'dark', onclick: () => setUpdates(true) }, 'Yes, tell me'), el('button', { className: 'link', onclick: () => setUpdates(false) }, 'No, stay offline'));
+
 // ---------------- Privacy (the full text is in docs/PRIVACY.md)
 
 function privacyScreen() {
   const part = (title, ...lines) => el('section', { className: 'left' }, el('h2', {}, title), lines.map(l => el('p', {}, l)));
   return el('div', { className: 'narrow' },
-    el('div', {}, heading('Your privacy'), el('p', { className: 'lead' }, 'Everything stays on this PC. Declutter has no account, no server, no tracking and no internet access.')),
+    el('div', {}, heading('Your privacy'), el('p', { className: 'lead' }, 'Your files stay on this PC. Declutter has no account, no server and no tracking.')),
     el('div', { className: 'receipt policy' },
       part('What it reads', 'The names, sizes and dates of files in the folders you choose. It compares the content of files to find exact copies, shows previews of photos, and reads small parts of some files to tell you what they are.'),
       part('What it remembers, only on this PC', 'The folders you chose or protected, the files you chose to keep, file fingerprints that make the next scan faster, and where it moved files, so it can put them back.'),
       part('What it shares', 'Nothing. I never see your files, their names, or how you use the app.'),
+      el('section', { className: 'left' }, el('h2', {}, 'Going online'), el('p', {}, 'Only if you switch this on. Once a day, Declutter asks GitHub for the newest version number. GitHub sees your internet address, as with any website, but nothing about you or your files.'),
+        el('label', { className: 'switch' }, el('input', { type: 'checkbox', checked: state.updates?.choice === 'yes', onchange: e => setUpdates(e.target.checked) }), 'Tell me about new versions'),
+        el('div', { className: 'row' }, el('span', {}, `You have version ${state.updates?.version || ''}`), state.updates?.choice === 'yes' && el('button', { className: 'link', onclick: checkUpdates }, 'Check now'))),
       part('Other people on this PC', 'Each Windows account has its own settings and Holding Area. Administrators of the PC can open any folder, as with all Windows files.')),
     el('div', { className: 'row' }, el('button', { onclick: async () => {
       const result = await ask('forgetEverything');
       if (!result?.done) return;
       Object.assign(state, { scan: null, review: null, held: null, items: new Map(), piles: [] });
       $('practice').hidden = true;
-      await openHome(); go('start');
+      takeUpdates(await ask('updates')); await openHome(); go('start');
       toast('Forgotten. Your files and the Holding Area were not touched');
     } }, 'Forget everything Declutter remembers'), el('button', { className: 'link', onclick: () => go('start') }, 'Back')));
 }
@@ -749,3 +775,4 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => e.preventDefault());
 
 openHome();
+ask('updates').then(u => { takeUpdates(u); if (state.screen === 'start') render(); });

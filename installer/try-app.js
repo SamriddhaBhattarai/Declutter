@@ -128,6 +128,14 @@ async function main() {
     check('Look around lists the real folders', /Documents/.test(await text()) && /Downloads/.test(await text()));
     fs.rmSync(path.join(desktop, 'declutter try.pdf'), { force: true });
   }
+  // Update notes: off at first, then really ask GitHub.
+  await button('Start').click();
+  if (await button('Choose other folders').count()) await button('Choose other folders').click();
+  check('asks before going online', await page.getByText('Want to know about new versions?').isVisible());
+  await shot('11-updates');
+  await button('Yes, tell me').click();
+  await wait(9000);
+  check('GitHub answers the update question', /newest version|ready to download/.test(await page.locator('#toast').innerText()), await page.locator('#toast').innerText());
   check('no errors in the page', errors.length === 0, errors[0] || '');
   await app.close();
   fs.rmSync(mine, { recursive: true, force: true });

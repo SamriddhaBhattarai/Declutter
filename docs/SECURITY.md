@@ -14,7 +14,8 @@ Only the latest version gets fixes.
 | Attack through a file name | Names are only ever shown as text. Hidden characters are made visible |
 | Attack through a harmful photo | Photos are opened in a sandboxed window with no access to files or the internet |
 | Attack through a harmful program or data file | Declutter never runs them. It reads small parts with strict limits |
-| Send your data out | Web requests, name lookups and the browser engine's video-call channel are all blocked and tested |
+| Send your data out | Web requests, name lookups and the browser engine's video-call channel are all blocked and tested in the window. If you switch on update notes, one small separate part asks GitHub for a version number and nothing else |
+| Push a fake update | Declutter only accepts a version number from one fixed GitHub address, and never installs anything by itself |
 | Trick it with links or a swapped file | Real locations are checked, files are checked again after you approve, and nothing is overwritten |
 | Plant bad settings or records | They are checked like any other input, and bad parts are ignored |
 | Turn the installed app into a tool for running other code | Electron's run-as-Node, debugging and outside-code options are switched off, and the app checks its own code package |

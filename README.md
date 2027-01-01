@@ -70,7 +70,7 @@ You approve every move. Nothing is overwritten, and any tidy can be put back, ev
 
 ## Your data stays yours
 
-- **Nothing leaves your PC.** There is no account, server, database or tracking, and the app has no internet access.
+- **Nothing leaves your PC.** There is no account, server, database or tracking. The app stays offline unless you ask it to tell you about new versions. Then it asks GitHub for the newest version number once a day, and sends nothing about you.
 - **Other people cannot see your files.** Each Windows account has its own settings and Holding Area. On a second drive, Declutter locks the Holding Area to your account. PC administrators can always get access, as with any Windows folder.
 - **There are no keys or passwords** in the code, and a test checks for them.
 

@@ -20,7 +20,18 @@ const INTERNET = /['"](node:)?(http|https|http2|net|tls|dgram|dns)['"]|https?:\/
 const TEXT_AS_CODE = /\beval\s*\(|new Function|['"](node:)?vm['"]/;
 const PROGRAMS = /child_process|worker_threads/;
 
-never([...engine, ...scanner, ...app, ...ui], { 'permanent delete': DELETE, 'internet access': INTERNET, 'running text as code': TEXT_AS_CODE });
+const online = 'src/app/updates.js'; // the one file that may go online
+never([...engine, ...scanner, ...app, ...ui], { 'permanent delete': DELETE, 'running text as code': TEXT_AS_CODE });
+never([...engine, ...scanner, ...app.filter(f => f.name !== online), ...ui], { 'internet access': INTERNET });
+test('going online means one fixed GitHub address, and only after the user said yes', () => {
+  const { code } = app.find(f => f.name === online);
+  assert.deepEqual([...new Set(code.match(/'https?:\/\/[^']*'/g))], ["'https://github.com/SamriddhaBhattarai/Declutter/releases/latest'"]);
+  assert.equal(code.match(/require\(/g).length, 1);
+  assert.doesNotMatch(code, /rejectUnauthorized: false|method: 'POST'|\bfs\b/);
+  const main = app.find(f => f.name === 'src/app/main.js').code;
+  assert.equal(main.match(/newestVersion\(/g).length, 1);
+  assert.match(main, /if \(store\.data\.updates !== 'yes'\) return;/);
+});
 never([...engine, ...scanner, ...app.filter(f => !['src/app/installed-apps.js', 'src/app/private-folder.js'].includes(f.name)), ...ui], { 'running programs': PROGRAMS });
 // The scanner may only read, so for it even moving and writing are forbidden.
 never(scanner, {
@@ -42,8 +53,8 @@ test('file ids are different in every scan', () => {
   assert.match(app.find(f => f.name === 'src/app/main.js').code, /`s\$\{scanCount\}f\$\{i\}`/);
 });
 
-test('the only outside link is the fixed Windows uninstall page', () => {
-  assert.deepEqual(app.map(f => f.code).join('').match(/openExternal\([^)]*\)/g), ["openExternal('ms-settings:appsfeatures')"]);
+test('the only outside links are the Windows uninstall page and the download page', () => {
+  assert.deepEqual(app.map(f => f.code).join('').match(/openExternal\([^)]*\)/g), ['openExternal(PAGE)', "openExternal('ms-settings:appsfeatures')"]);
 });
 
 test('only one program can be run: the fixed Windows registry reader, without a shell', () => {

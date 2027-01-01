@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld('declutter', {
   putHere: ask('put-here'),
   makeFolder: ask('make-folder'),
   forgetEverything: ask('forget-everything'),
+  updates: ask('updates'),
+  setUpdates: ask('set-updates'),
+  checkUpdates: ask('check-updates'),
+  getUpdate: ask('get-update'),
   onInspected: callback => ipcRenderer.on('inspected', (_event, answer) => callback(answer)),
   onProgress: callback => ipcRenderer.on('progress', (_event, p) => callback(p))
 });
